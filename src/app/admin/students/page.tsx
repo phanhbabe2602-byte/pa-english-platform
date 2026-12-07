@@ -113,6 +113,43 @@ export default function StudentsPage() {
     }
   }
 
+  async function deleteRegisteredStudent(student: RegisteredStudent) {
+    const confirmed = window.confirm(
+      `CẢNH BÁO: Bạn có chắc chắn muốn xóa tài khoản "${student.name}" (${student.email}) không?\n\nTài khoản đăng nhập và hồ sơ học viên liên kết sẽ bị xóa vĩnh viễn. Thao tác này không thể hoàn tác.`
+    );
+
+    if (!confirmed) return;
+
+    try {
+      const response = await fetch(
+        `/api/admin/students/${student.id}`,
+        {
+          method: "DELETE",
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || "Không thể xóa tài khoản.");
+      }
+
+      setRegisteredStudents((previous) =>
+        previous.filter((item) => item.id !== student.id)
+      );
+
+      alert(data.message);
+    } catch (error) {
+      console.error("Delete student error:", error);
+      alert(
+        error instanceof Error
+          ? error.message
+          : "Có lỗi xảy ra khi xóa tài khoản."
+      );
+    }
+  }
+
+
   const [students, setStudents] = useState<Student[]>([]);
   const [registeredStudents, setRegisteredStudents] = useState<RegisteredStudent[]>([]);
 const [accountsLoading, setAccountsLoading] = useState(true);
@@ -519,6 +556,12 @@ const [accountsLoading, setAccountsLoading] = useState(true);
                 >
                   {student.is_active ? "Khóa tài khoản" : "Mở khóa"}
                 </button>
+                <button
+  onClick={() => deleteRegisteredStudent(student)}
+  className="ml-2 rounded-lg bg-red-600 px-3 py-2 text-sm font-medium text-white hover:bg-red-700"
+>
+  Xóa
+</button>
               </td>
             </tr>
           ))}
