@@ -51,3 +51,24 @@ ON sessions(user_id);
 
 CREATE INDEX IF NOT EXISTS idx_sessions_expires_at
 ON sessions(expires_at);
+
+-- 4. Bảng hồ sơ giáo viên và trạng thái phê duyệt
+CREATE TABLE IF NOT EXISTS teacher_profiles (
+    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+
+    user_id BIGINT NOT NULL UNIQUE
+        REFERENCES users(id) ON DELETE CASCADE,
+
+    qualification TEXT,
+
+    experience TEXT,
+
+    specialty TEXT,
+
+    approval_status VARCHAR(20) NOT NULL DEFAULT 'pending'
+        CHECK (approval_status IN ('pending', 'approved', 'rejected')),
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);

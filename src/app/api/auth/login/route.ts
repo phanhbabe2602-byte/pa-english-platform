@@ -22,10 +22,13 @@ export async function POST(request: NextRequest) {
     }
 
     const result = await db.query(
-      `SELECT id, full_name, email, password_hash,
-              role, is_active
+      `SELECT users.id, users.full_name, users.email,
+              users.password_hash, users.role, users.is_active,
+              teacher_profiles.approval_status
        FROM users
-       WHERE email = $1
+       LEFT JOIN teacher_profiles
+         ON teacher_profiles.user_id = users.id
+       WHERE users.email = $1
        LIMIT 1`,
       [email]
     );
@@ -64,6 +67,19 @@ export async function POST(request: NextRequest) {
           message: "Email hoặc mật khẩu không chính xác.",
         },
         { status: 401 }
+      );
+    }
+
+    if (user.role === "teacher" && user.approval_status !== "approved") {
+      const message = !user.approval_status
+        ? "Hồ sơ giáo viên chưa được thiết lập. Vui lòng liên hệ Admin."
+        : user.approval_status === "pending"
+          ? "Tài khoản đang chờ Admin phê duyệt. Bạn chưa thể đăng nhập."
+          : "Hồ sơ đăng ký chưa được phê duyệt. Vui lòng liên hệ Admin.";
+
+      return NextResponse.json(
+        { success: false, message },
+        { status: 403 }
       );
     }
 

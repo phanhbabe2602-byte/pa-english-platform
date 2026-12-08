@@ -1,11 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 
 export default function TeacherRegisterPage() {
-  const router = useRouter();
-
   const [form, setForm] = useState({
     full_name: "",
     email: "",
@@ -19,6 +16,7 @@ export default function TeacherRegisterPage() {
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
 
   function handleChange(
     e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>
@@ -59,8 +57,7 @@ export default function TeacherRegisterPage() {
         return;
       }
 
-      router.push("/teacher");
-      router.refresh();
+      setSuccess(data.message || "Đăng ký thành công! Vui lòng chờ Admin phê duyệt.");
     } catch {
       setError("Không thể kết nối máy chủ. Vui lòng thử lại.");
     } finally {
@@ -229,6 +226,16 @@ export default function TeacherRegisterPage() {
             </div>
           </div>
 
+          {success && (
+            <div className="rounded-xl border border-green-200 bg-green-50 p-4 text-sm text-green-700">
+              <p className="font-semibold">Đăng ký thành công!</p>
+              <p className="mt-1">{success}</p>
+              <a href="/login" className="mt-3 inline-block font-semibold text-blue-700 hover:underline">
+                Quay về trang đăng nhập
+              </a>
+            </div>
+          )}
+
           {error && (
             <div className="rounded-xl bg-red-50 p-3 text-sm text-red-600">
               {error}
@@ -237,10 +244,10 @@ export default function TeacherRegisterPage() {
 
           <button
             type="submit"
-            disabled={loading}
+            disabled={loading || !!success}
             className="w-full rounded-xl bg-blue-700 px-5 py-3.5 font-semibold text-white transition hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-60"
           >
-            {loading ? "Đang tạo tài khoản..." : "Đăng ký giáo viên"}
+            {loading ? "Đang tạo tài khoản..." : success ? "Đã gửi đăng ký" : "Đăng ký giáo viên"}
           </button>
 
           <p className="text-center text-sm text-gray-600">

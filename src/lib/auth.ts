@@ -55,9 +55,15 @@ export async function getCurrentUser(): Promise<AuthUser | null> {
             users.phone, users.role
      FROM sessions
      INNER JOIN users ON users.id = sessions.user_id
+     LEFT JOIN teacher_profiles
+       ON teacher_profiles.user_id = users.id
      WHERE sessions.token_hash = $1
        AND sessions.expires_at > NOW()
        AND users.is_active = TRUE
+       AND (
+         users.role <> 'teacher'
+         OR teacher_profiles.approval_status = 'approved'
+       )
      LIMIT 1`,
     [tokenHash]
   );

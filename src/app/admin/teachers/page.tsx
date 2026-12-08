@@ -19,6 +19,18 @@ type Teacher = {
   status: string;
 };
 
+type RegisteredTeacher = {
+  id: number;
+  full_name: string;
+  email: string;
+  phone: string | null;
+  qualification: string | null;
+  experience: string | null;
+  specialty: string | null;
+  approval_status: "pending" | "approved" | "rejected";
+  created_at: string;
+};
+
 const emptyForm = {
   name: "",
   phone: "",
@@ -41,6 +53,70 @@ export default function TeachersPage() {
   const [editingId, setEditingId] = useState<number | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [search, setSearch] = useState("");
+  const [registeredTeachers, setRegisteredTeachers] = useState<RegisteredTeacher[]>([]);
+  const [registrationLoading, setRegistrationLoading] = useState(true);
+  const [registrationError, setRegistrationError] = useState("");
+  const [updatingTeacherId, setUpdatingTeacherId] = useState<number | null>(null);
+
+  async function loadRegisteredTeachers() {
+    setRegistrationLoading(true);
+    setRegistrationError("");
+
+    try {
+      const response = await fetch("/api/admin/teachers");
+      const data = await response.json();
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || "Không thể tải hồ sơ đăng ký.");
+      }
+
+      setRegisteredTeachers(data.teachers || []);
+    } catch (error) {
+      setRegistrationError(
+        error instanceof Error ? error.message : "Đã xảy ra lỗi khi tải dữ liệu."
+      );
+    } finally {
+      setRegistrationLoading(false);
+    }
+  }
+
+  async function updateTeacherApproval(
+    id: number,
+    status: "approved" | "rejected"
+  ) {
+    const action = status === "approved" ? "duyệt" : "từ chối";
+
+    if (!window.confirm(`Bạn có chắc chắn muốn ${action} hồ sơ giáo viên này?`)) {
+      return;
+    }
+
+    setUpdatingTeacherId(id);
+
+    try {
+      const response = await fetch(`/api/admin/teachers/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || `Không thể ${action} hồ sơ.`);
+      }
+
+      alert(data.message || `Đã ${action} hồ sơ giáo viên.`);
+      await loadRegisteredTeachers();
+    } catch (error) {
+      alert(error instanceof Error ? error.message : "Đã xảy ra lỗi.");
+    } finally {
+      setUpdatingTeacherId(null);
+    }
+  }
+
+  useEffect(() => {
+    loadRegisteredTeachers();
+  }, []);
 
   useEffect(() => {
     try {
@@ -191,6 +267,117 @@ export default function TeachersPage() {
             </p>
           </div>
         </div>
+
+        <section className="mb-10 rounded-2xl border border-gray-200 bg-white p-6 shadow-sm">
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-xl font-bold text-gray-900">Hồ sơ đăng ký trực tuyến</h2>
+              <p className="mt-1 text-sm text-gray-500">
+                Xem xét và phê duyệt tài khoản giáo viên tự đăng ký.
+              </p>
+            </div>
+            <div className="flex items-center gap-3">
+              <span className="rounded-full bg-amber-100 px-3 py-1 text-sm font-semibold text-amber-800">
+                Chờ duyệt: {registeredTeachers.filter((t) => t.approval_status === "pending").length}
+              </span>
+              <button
+                type="button"
+                onClick={loadRegisteredTeachers}
+                disabled={registrationLoading}
+                className="rounded-lg border px-4 py-2 text-sm font-medium hover:bg-gray-50 disabled:opacity-50"
+              >
+                {registrationLoading ? "Đang tải..." : "Làm mới"}
+              </button>
+            </div>
+          </div>
+
+          {registrationError && (
+            <p className="mb-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">
+              {registrationError}
+            </p>
+          )}
+
+          {registrationLoading ? (
+            <p className="py-8 text-center text-gray-500">Đang tải hồ sơ đăng ký...</p>
+          ) : registeredTeachers.length === 0 ? (
+            <p className="py-8 text-center text-gray-500">Chưa có hồ sơ giáo viên đăng ký trực tuyến.</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[900px] text-left text-sm">
+                <thead className="bg-gray-50 text-gray-600">
+                  <tr>
+                    <th className="p-3">Giáo viên</th>
+                    <th className="p-3">Thông tin</th>
+                    <th className="p-3">Trình độ / Kinh nghiệm</th>
+                    <th className="p-3">Chuyên môn</th>
+                    <th className="p-3">Trạng thái</th>
+                    <th className="p-3">Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-100">
+                  {registeredTeachers.map((teacher) => (
+                    <tr key={teacher.id} className="align-top">
+                      <td className="p-3">
+                        <p className="font-semibold text-gray-900">{teacher.full_name}</p>
+                        <p className="mt-1 text-xs text-gray-500">
+                          {new Date(teacher.created_at).toLocaleDateString("vi-VN")}
+                        </p>
+                      </td>
+                      <td className="p-3">
+                        <p>{teacher.email}</p>
+                        <p className="mt-1 text-gray-500">{teacher.phone || "Chưa có số điện thoại"}</p>
+                      </td>
+                      <td className="p-3">
+                        <p>{teacher.qualification || "Chưa cập nhật trình độ"}</p>
+                        <p className="mt-1 text-gray-500">{teacher.experience || "Chưa cập nhật kinh nghiệm"}</p>
+                      </td>
+                      <td className="p-3">{teacher.specialty || "Chưa cập nhật"}</td>
+                      <td className="p-3">
+                        <span className={`inline-flex rounded-full px-3 py-1 text-xs font-semibold ${
+                          teacher.approval_status === "approved"
+                            ? "bg-green-100 text-green-700"
+                            : teacher.approval_status === "rejected"
+                              ? "bg-red-100 text-red-700"
+                              : "bg-amber-100 text-amber-800"
+                        }`}>
+                          {teacher.approval_status === "approved"
+                            ? "Đã duyệt"
+                            : teacher.approval_status === "rejected"
+                              ? "Đã từ chối"
+                              : "Chờ duyệt"}
+                        </span>
+                      </td>
+                      <td className="p-3">
+                        {teacher.approval_status === "pending" ? (
+                          <div className="flex flex-col gap-2">
+                            <button
+                              type="button"
+                              onClick={() => updateTeacherApproval(teacher.id, "approved")}
+                              disabled={updatingTeacherId === teacher.id}
+                              className="rounded-lg bg-green-600 px-3 py-2 text-xs font-semibold text-white hover:bg-green-700 disabled:opacity-50"
+                            >
+                              {updatingTeacherId === teacher.id ? "Đang xử lý..." : "Duyệt"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => updateTeacherApproval(teacher.id, "rejected")}
+                              disabled={updatingTeacherId === teacher.id}
+                              className="rounded-lg bg-red-50 px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-100 disabled:opacity-50"
+                            >
+                              Từ chối
+                            </button>
+                          </div>
+                        ) : (
+                          <span className="text-xs text-gray-400">Không có thao tác</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
 
         <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
           <h2 className="text-xl font-bold">Danh sách giáo viên</h2>
