@@ -73,8 +73,18 @@ export default function TeacherPage() {
 
       const savedClasses = localStorage.getItem("pa_classes");
       const savedSchedules = localStorage.getItem("pa_schedules");
-      const savedLessons = localStorage.getItem("pa_lessons");
       const savedAnnouncements = localStorage.getItem("pa_announcements");
+
+      fetch("/api/lessons", { cache: "no-store" })
+        .then((response) => response.json())
+        .then((data) => {
+          if (data.success && Array.isArray(data.lessons)) {
+            setLessons(data.lessons);
+          }
+        })
+        .catch((error) => {
+          console.error("Không thể tải danh sách bài giảng:", error);
+        });
 
       if (savedClasses) {
         const data = JSON.parse(savedClasses);
@@ -84,11 +94,6 @@ export default function TeacherPage() {
       if (savedSchedules) {
         const data = JSON.parse(savedSchedules);
         if (Array.isArray(data)) setSchedules(data);
-      }
-
-      if (savedLessons) {
-        const data = JSON.parse(savedLessons);
-        if (Array.isArray(data)) setLessons(data);
       }
 
       if (savedAnnouncements) {

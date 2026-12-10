@@ -22,37 +22,28 @@ const [lessonTitle, setLessonTitle] = useState("");
 const [className, setClassName] = useState("");
 const [level, setLevel] = useState("");
   useEffect(() => {
-    const lessonId =
-      window.location.pathname.split("/").pop() || "default";
+    const lessonId = window.location.pathname.split("/").pop() || "";
 
-    const storageKey = `pa_lesson_content_${lessonId}`;
-const savedLessons = JSON.parse(
-  localStorage.getItem("pa_lessons") || "[]"
-);
+    let active = true;
 
-const lessonInfo = savedLessons.find(
-  (item: { id: string | number }) =>
-    String(item.id) === lessonId
-);
-
-if (lessonInfo) {
-  setLessonTitle(lessonInfo.title || "");
-  setClassName(lessonInfo.className || "");
-  setLevel(lessonInfo.level || "");
-}
-    const loadLesson = () => {
-      const data = localStorage.getItem(storageKey);
-
-      if (!data) {
-        setSlides([]);
-        setCurrentIndex(0);
-        setLoading(false);
-        return;
-      }
-
+    const loadLesson = async () => {
       try {
-        const parsed = JSON.parse(data);
+        const response = await fetch(`/api/lessons/${lessonId}`, {
+          cache: "no-store",
+        });
+        const data = await response.json();
 
+        if (!response.ok || !data.success) {
+          throw new Error(data.message || "Could not load lesson.");
+        }
+
+        if (!active) return;
+
+        setLessonTitle(data.lesson?.title || "");
+        setClassName(data.lesson?.className || "");
+        setLevel(data.lesson?.level || "");
+
+        const parsed = data.content || {};
         let loadedSlides: Slide[] = [];
 
         if (Array.isArray(parsed.slides)) {
@@ -74,45 +65,33 @@ if (lessonInfo) {
             }
           );
         } else if (parsed.slide) {
-          loadedSlides = [
-            {
-              id: 1,
-              title: "Slide 1",
-              content: parsed.slide,
-              images: [],
-            },
-          ];
+          loadedSlides = [{
+            id: 1,
+            title: "Slide 1",
+            content: parsed.slide,
+            images: [],
+          }];
         }
 
         setSlides(loadedSlides);
-
         setCurrentIndex((previous) =>
           Math.min(previous, Math.max(0, loadedSlides.length - 1))
         );
-      } catch {
-        setSlides([]);
+      } catch (error) {
+        console.error("Load lesson error:", error);
+        if (active) setSlides([]);
+      } finally {
+        if (active) setLoading(false);
       }
-
-      setLoading(false);
     };
 
     loadLesson();
 
-    const handleStorage = (event: StorageEvent) => {
-      if (event.key === storageKey || event.key === null) {
-        loadLesson();
-      }
-    };
-
-    const handleFocus = () => {
-      loadLesson();
-    };
-
-    window.addEventListener("storage", handleStorage);
+    const handleFocus = () => loadLesson();
     window.addEventListener("focus", handleFocus);
 
     return () => {
-      window.removeEventListener("storage", handleStorage);
+      active = false;
       window.removeEventListener("focus", handleFocus);
     };
   }, []);

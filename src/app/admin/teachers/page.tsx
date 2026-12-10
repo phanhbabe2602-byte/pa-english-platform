@@ -27,6 +27,13 @@ type RegisteredTeacher = {
   qualification: string | null;
   experience: string | null;
   specialty: string | null;
+  gender: string;
+  birthday: string;
+  address: string;
+  work_type: string;
+  salary: string;
+  employment_status: string;
+  is_active: boolean;
   approval_status: "pending" | "approved" | "rejected";
   created_at: string;
 };
@@ -44,6 +51,7 @@ const emptyForm = {
   workType: "Part-time",
   salary: "",
   status: "Đang làm việc",
+  password: "",
 };
 
 export default function TeachersPage() {
@@ -106,6 +114,7 @@ export default function TeachersPage() {
       }
 
       alert(data.message || `Đã ${action} hồ sơ giáo viên.`);
+      await loadTeachers();
       await loadRegisteredTeachers();
     } catch (error) {
       alert(error instanceof Error ? error.message : "Đã xảy ra lỗi.");
@@ -118,30 +127,49 @@ export default function TeachersPage() {
     loadRegisteredTeachers();
   }, []);
 
-  useEffect(() => {
+  async function loadTeachers() {
+    setLoaded(false);
+
     try {
-      const saved = localStorage.getItem("pa_teachers");
-      if (saved) {
-        const data = JSON.parse(saved);
-        if (Array.isArray(data)) {
-          setTeachers(data.map((t) => ({ ...emptyForm, ...t })));
-        }
+      const response = await fetch("/api/admin/teachers");
+      const data = await response.json();
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || "Không thể tải danh sách giáo viên.");
       }
-    } catch {
-      console.error("Không thể đọc dữ liệu giáo viên.");
+
+      setTeachers(
+        (data.teachers || [])
+          .filter((teacher: RegisteredTeacher) =>
+            teacher.approval_status === "approved" && teacher.is_active
+          )
+          .map((teacher: RegisteredTeacher) => ({
+            id: teacher.id,
+            name: teacher.full_name,
+            phone: teacher.phone || "",
+            email: teacher.email,
+            gender: teacher.gender || "Nữ",
+            birthday: teacher.birthday || "",
+            address: teacher.address || "",
+            qualification: teacher.qualification || "",
+            specialization: teacher.specialty || "",
+            experience: teacher.experience || "",
+            workType: teacher.work_type || "Part-time",
+            salary: teacher.salary || "",
+            status: teacher.employment_status || "Đang làm việc",
+          }))
+      );
+    } catch (error) {
+      console.error("Không thể tải danh sách giáo viên:", error);
+      alert(error instanceof Error ? error.message : "Lỗi tải dữ liệu giáo viên.");
+    } finally {
+      setLoaded(true);
     }
-    setLoaded(true);
-  }, []);
+  }
 
   useEffect(() => {
-    if (loaded) {
-      try {
-        localStorage.setItem("pa_teachers", JSON.stringify(teachers));
-      } catch {
-        alert("Không thể lưu dữ liệu. Bộ nhớ trình duyệt có thể đã đầy.");
-      }
-    }
-  }, [teachers, loaded]);
+    loadTeachers();
+  }, []);
 
   function updateField(field: string, value: string) {
     setForm((current) => ({ ...current, [field]: value }));
@@ -153,9 +181,14 @@ export default function TeachersPage() {
     setShowForm(false);
   }
 
-  function saveTeacher() {
-    if (!form.name.trim() || !form.phone.trim()) {
-      alert("Vui lòng nhập họ tên và số điện thoại giáo viên.");
+  async function saveTeacher() {
+    if (!form.name.trim() || !form.phone.trim() || !form.email.trim()) {
+      alert("Vui lòng nhập họ tên, số điện thoại và email giáo viên.");
+      return;
+    }
+
+    if (editingId === null && form.password.length < 8) {
+      alert("Mật khẩu phải có ít nhất 8 ký tự.");
       return;
     }
 
@@ -170,22 +203,47 @@ export default function TeachersPage() {
       return;
     }
 
-    if (editingId !== null) {
-      setTeachers((current) =>
-        current.map((teacher) =>
-          teacher.id === editingId
-            ? { ...form, id: editingId }
-            : teacher
-        )
-      );
-    } else {
-      setTeachers((current) => [
-        ...current,
-        { ...form, id: Date.now() },
-      ]);
-    }
+    const payload = {
+      full_name: form.name.trim(),
+      email: form.email.trim(),
+      phone: form.phone.trim(),
+      gender: form.gender,
+      birthday: form.birthday,
+      address: form.address,
+      qualification: form.qualification,
+      experience: form.experience,
+      specialty: form.specialization,
+      work_type: form.workType,
+      salary: form.salary,
+      employment_status: form.status,
+      ...(editingId === null ? { password: form.password } : {}),
+    };
 
-    resetForm();
+    try {
+      const response = await fetch(
+        editingId === null
+          ? "/api/admin/teachers"
+          : `/api/admin/teachers/${editingId}`,
+        {
+          method: editingId === null ? "POST" : "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || "Không thể lưu hồ sơ giáo viên.");
+      }
+
+      alert(data.message || "Đã lưu hồ sơ giáo viên.");
+      resetForm();
+      await loadTeachers();
+      await loadRegisteredTeachers();
+    } catch (error) {
+      alert(error instanceof Error ? error.message : "Đã xảy ra lỗi khi lưu.");
+    }
   }
 
   function editTeacher(teacher: Teacher) {
@@ -202,16 +260,35 @@ export default function TeachersPage() {
       workType: teacher.workType,
       salary: teacher.salary,
       status: teacher.status,
+      password: "",
     });
     setEditingId(teacher.id);
     setShowForm(true);
   }
 
-  function deleteTeacher(id: number) {
-    if (confirm("Bạn có chắc chắn muốn xóa giáo viên này?")) {
-      setTeachers((current) =>
-        current.filter((teacher) => teacher.id !== id)
-      );
+  async function deleteTeacher(id: number) {
+    if (!confirm("Bạn có chắc chắn muốn ngừng hoạt động giáo viên này?")) {
+      return;
+    }
+
+    try {
+      const response = await fetch(`/api/admin/teachers/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "deactivate" }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || "Không thể ngừng hoạt động giáo viên.");
+      }
+
+      alert(data.message || "Đã ngừng hoạt động giáo viên.");
+      await loadTeachers();
+      await loadRegisteredTeachers();
+    } catch (error) {
+      alert(error instanceof Error ? error.message : "Đã xảy ra lỗi.");
     }
   }
 
@@ -435,9 +512,25 @@ export default function TeachersPage() {
                 </div>
 
                 <div>
-                  <label className={labelClass}>Email</label>
-                  <input type="email" className={inputClass} value={form.email} onChange={(e) => updateField("email", e.target.value)} placeholder="example@email.com" />
+                  <label className={labelClass}>Email *</label>
+                  <input type="email" required className={inputClass} value={form.email} onChange={(e) => updateField("email", e.target.value)} placeholder="example@email.com" />
                 </div>
+
+                {editingId === null && (
+                  <div>
+                    <label className={labelClass}>Mật khẩu đăng nhập *</label>
+                    <input
+                      type="password"
+                      required
+                      minLength={8}
+                      autoComplete="new-password"
+                      className={inputClass}
+                      value={form.password}
+                      onChange={(e) => updateField("password", e.target.value)}
+                      placeholder="Ít nhất 8 ký tự"
+                    />
+                  </div>
+                )}
 
                 <div>
                   <label className={labelClass}>Giới tính</label>
@@ -542,7 +635,15 @@ export default function TeachersPage() {
               </thead>
 
               <tbody>
-                {filteredTeachers.map((teacher) => (
+                {!loaded && (
+                  <tr>
+                    <td colSpan={9} className="p-10 text-center text-slate-400">
+                      Đang tải danh sách giáo viên...
+                    </td>
+                  </tr>
+                )}
+
+                {loaded && filteredTeachers.map((teacher) => (
                   <tr key={teacher.id} className="border-t">
                     <td className="p-4 font-semibold">{teacher.name}</td>
                     <td className="p-4">
@@ -563,14 +664,14 @@ export default function TeachersPage() {
                           Sửa
                         </button>
                         <button onClick={() => deleteTeacher(teacher.id)} className="font-medium text-red-600">
-                          Xóa
+                          Ngừng hoạt động
                         </button>
                       </div>
                     </td>
                   </tr>
                 ))}
 
-                {filteredTeachers.length === 0 && (
+                {loaded && filteredTeachers.length === 0 && (
                   <tr>
                     <td colSpan={9} className="p-10 text-center text-slate-400">
                       Chưa có giáo viên nào. Hãy thêm hồ sơ giáo viên đầu tiên.

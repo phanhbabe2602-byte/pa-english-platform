@@ -17,16 +17,6 @@ type SalaryRecord = {
   payments?: Payment[];
 };
 
-function readStorage<T>(key: string): T[] {
-  try {
-    const value = localStorage.getItem(key);
-    const parsed = value ? JSON.parse(value) : [];
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
-
 function formatMoney(value: number) {
   return new Intl.NumberFormat("vi-VN", {
     style: "currency",
@@ -52,12 +42,55 @@ export default function AdminReportsPage() {
   const [salaries, setSalaries] = useState<SalaryRecord[]>([]);
 
   useEffect(() => {
-    setStudents(readStorage("pa_students"));
-    setTeachers(readStorage("pa_teachers"));
-    setClasses(readStorage("pa_classes"));
-    setSchedules(readStorage("pa_schedules"));
-    setFees(readStorage<Fee>("pa_fees"));
-    setSalaries(readStorage<SalaryRecord>("pa_teacher_salary"));
+    const loadReportData = async () => {
+      try {
+        const endpoints = [
+          "/api/admin/students",
+          "/api/admin/teachers",
+          "/api/admin/classes",
+          "/api/admin/schedules",
+          "/api/admin/fees",
+          "/api/admin/salary",
+        ];
+
+        const responses = await Promise.all(
+          endpoints.map(async (url) => {
+            const response = await fetch(url);
+            const data = await response.json();
+
+            if (!response.ok || !data.success) {
+              throw new Error(data.message || `Không thể tải dữ liệu từ ${url}.`);
+            }
+
+            return data;
+          })
+        );
+
+        const [studentData, teacherData, classData, scheduleData, feeData, salaryData] =
+          responses;
+
+        setStudents(studentData.students || []);
+        setTeachers(
+          (teacherData.teachers || []).filter(
+            (teacher: { approval_status: string; is_active: boolean }) =>
+              teacher.approval_status === "approved" && teacher.is_active
+          )
+        );
+        setClasses(classData.classes || []);
+        setSchedules(scheduleData.schedules || []);
+        setFees(feeData.fees || []);
+        setSalaries(salaryData.records || []);
+      } catch (error) {
+        console.error("Load report data error:", error);
+        alert(
+          error instanceof Error
+            ? error.message
+            : "Không thể tải dữ liệu báo cáo."
+        );
+      }
+    };
+
+    loadReportData();
   }, []);
 
   const report = useMemo(() => {
@@ -187,12 +220,7 @@ export default function AdminReportsPage() {
           </div>
         </section>
 
-        <div className="mt-6 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-800">
-          Lưu ý: Báo cáo hiện lấy dữ liệu từ bộ nhớ trình duyệt (localStorage)
-          của các mục học viên, giáo viên, lớp học, lịch học, học phí và lương.
-          Những dữ liệu đang lưu ở cơ sở dữ liệu hoặc trên thiết bị khác chưa
-          được tự động tổng hợp vào báo cáo này.
-        </div>
+
       </div>
     </main>
   );

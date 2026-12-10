@@ -52,18 +52,31 @@ export default function StudentPage() {
   }, [router]);
 
   useEffect(() => {
-    const savedLessons = JSON.parse(
-      localStorage.getItem("pa_lessons") || "[]"
-    );
+    let active = true;
 
-    setLessons(
-      savedLessons.filter(
-        (item: Lesson) => item.status !== "Draft"
-      )
-    );
+    async function loadLessons() {
+      try {
+        const response = await fetch("/api/lessons", { cache: "no-store" });
+        const data = await response.json();
+
+        if (!response.ok || !data.success) {
+          throw new Error(data.message || "Unable to load lessons.");
+        }
+
+        if (active) setLessons(data.lessons || []);
+      } catch (error) {
+        console.error("Load student lessons error:", error);
+      }
+    }
+
+    loadLessons();
 
     const savedName = localStorage.getItem("pa_student_name");
     if (savedName) setStudentName(savedName);
+
+    return () => {
+      active = false;
+    };
   }, []);
 
   if (authChecking) {

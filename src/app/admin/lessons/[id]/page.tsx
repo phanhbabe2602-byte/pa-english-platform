@@ -46,65 +46,94 @@ export default function LessonDetailPage() {
 
   const currentSlide = content.slides[activeSlide];
 
-  // Load lesson content
+  // Load lesson content from PostgreSQL
   useEffect(() => {
-    const id = window.location.pathname.split("/").pop() || "default";
+    const id = window.location.pathname.split("/").pop() || "";
     setLessonId(id);
 
-    const data = localStorage.getItem(`pa_lesson_content_${id}`);
+    async function loadContent() {
+      try {
+        const response = await fetch(`/api/lessons/${id}`);
+        const data = await response.json();
 
-    if (!data) return;
+        if (!response.ok || !data.success) {
+          throw new Error(data.message || "Could not load lesson.");
+        }
 
-    try {
-      const parsed = JSON.parse(data);
+        let parsed = data.content || {};
+        let migrated = false;
 
-      let loadedSlides: Slide[];
-
-      if (Array.isArray(parsed.slides) && parsed.slides.length > 0) {
-        loadedSlides = parsed.slides.map(
-          (slide: Partial<Slide>, index: number) => {
-            const images =
-              slide.images && slide.images.length > 0
-                ? slide.images
-                : slide.image
-                  ? [slide.image]
-                  : [];
-
-            return {
-              id: slide.id || Date.now() + index,
-              title: slide.title || `Slide ${index + 1}`,
-              content: slide.content || "",
-              image: images[0] || "",
-              images,
-              layout: slide.layout || "title",
-            };
+        // Migrate existing browser content once when the database is empty.
+        if (!Array.isArray(parsed.slides) || parsed.slides.length === 0) {
+          const oldData = localStorage.getItem(`pa_lesson_content_${id}`);
+          if (oldData) {
+            parsed = JSON.parse(oldData);
+            migrated = true;
           }
-        );
-      } else if (parsed.slide) {
-        loadedSlides = [
-          {
+        }
+
+        let loadedSlides: Slide[];
+
+        if (Array.isArray(parsed.slides) && parsed.slides.length > 0) {
+          loadedSlides = parsed.slides.map(
+            (slide: Partial<Slide>, index: number) => {
+              const images =
+                slide.images && slide.images.length > 0
+                  ? slide.images
+                  : slide.image
+                    ? [slide.image]
+                    : [];
+
+              return {
+                id: slide.id || Date.now() + index,
+                title: slide.title || `Slide ${index + 1}`,
+                content: slide.content || "",
+                image: images[0] || "",
+                images,
+                layout: slide.layout || "title",
+              };
+            }
+          );
+        } else if (parsed.slide) {
+          loadedSlides = [{
             id: 1,
             title: "Slide 1",
             content: parsed.slide,
             image: "",
             images: [],
             layout: "title",
-          },
-        ];
-      } else {
-        loadedSlides = initialContent.slides;
+          }];
+        } else {
+          loadedSlides = initialContent.slides;
+        }
+
+        const loadedContent: LessonContent = {
+          slides: loadedSlides,
+          plan: parsed.plan || "",
+          answer: parsed.answer || "",
+        };
+
+        setContent(loadedContent);
+        setActiveSlide(0);
+
+        if (migrated) {
+          const saveResponse = await fetch(`/api/lessons/${id}`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ content: loadedContent }),
+          });
+
+          if (!saveResponse.ok) {
+            alert("Đã tải dữ liệu cũ nhưng chưa thể chuyển lên hệ thống. Vui lòng lưu bài giảng để thử lại.");
+          }
+        }
+      } catch (error) {
+        console.error("Load lesson content error:", error);
+        alert("Could not load lesson content.");
       }
-
-      setContent({
-        slides: loadedSlides,
-        plan: parsed.plan || "",
-        answer: parsed.answer || "",
-      });
-
-      setActiveSlide(0);
-    } catch {
-      alert("Could not load lesson content.");
     }
+
+    if (id) loadContent();
   }, []);
 
   // Update slide
@@ -288,25 +317,31 @@ export default function LessonDetailPage() {
     setSaved(false);
   };
 
-  // Save lesson
-  const saveContent = () => {
+  // Save lesson to PostgreSQL
+  const saveContent = async () => {
     if (!lessonId) {
       alert("Lesson ID is not available.");
       return;
     }
 
     try {
-      localStorage.setItem(
-        `pa_lesson_content_${lessonId}`,
-        JSON.stringify(content)
-      );
+      const response = await fetch(`/api/lessons/${lessonId}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ content }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || "Unable to save lesson.");
+      }
 
       setSaved(true);
       alert("Lesson saved successfully!");
-    } catch {
-      alert(
-        "Unable to save. Browser storage may be full. Try using smaller images."
-      );
+    } catch (error) {
+      console.error("Save lesson content error:", error);
+      alert("Unable to save lesson. Please try again.");
     }
   };
 

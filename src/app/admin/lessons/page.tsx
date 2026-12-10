@@ -42,24 +42,82 @@ export default function LessonsPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem("pa_lessons");
-      if (saved) setLessons(JSON.parse(saved));
-    } catch {
-      alert("Không thể đọc dữ liệu bài giảng.");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+    async function loadLessons() {
+      try {
+        let response = await fetch("/api/admin/lessons", {
+          cache: "no-store",
+        });
+        let data = await response.json();
 
-  function saveLessons(data: Lesson[]) {
-    try {
-      localStorage.setItem("pa_lessons", JSON.stringify(data));
-      setLessons(data);
-    } catch {
-      alert("Không đủ dung lượng lưu trữ. Vui lòng kiểm tra nội dung PDF.");
+        if (!response.ok || !data.success) {
+          throw new Error(data.message || "Không thể tải bài giảng.");
+        }
+
+        // Chỉ nhập dữ liệu cũ khi database chưa có bài giảng nào.
+        if (data.lessons.length === 0) {
+          const saved = localStorage.getItem("pa_lessons");
+          const oldLessons = saved ? JSON.parse(saved) : [];
+
+          if (Array.isArray(oldLessons) && oldLessons.length > 0) {
+            const lessonsToImport = oldLessons.map((item: Lesson) => {
+              let content = {
+                slides: [],
+                plan: "",
+                answer: "",
+              };
+
+              try {
+                const savedContent = localStorage.getItem(
+                  `pa_lesson_content_${item.id}`
+                );
+                if (savedContent) content = JSON.parse(savedContent);
+              } catch {
+                console.warn("Không đọc được nội dung bài:", item.id);
+              }
+
+              return { ...item, content };
+            });
+
+            const importResponse = await fetch(
+              "/api/admin/lessons/import",
+              {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ lessons: lessonsToImport }),
+              }
+            );
+            const importData = await importResponse.json();
+
+            if (!importResponse.ok || !importData.success) {
+              throw new Error(importData.message || "Không thể nhập dữ liệu cũ.");
+            }
+
+            alert(importData.message);
+            response = await fetch("/api/admin/lessons", {
+              cache: "no-store",
+            });
+            data = await response.json();
+
+            if (!response.ok || !data.success) {
+              throw new Error(data.message || "Không thể tải lại bài giảng.");
+            }
+          }
+        }
+
+        setLessons(data.lessons);
+      } catch (error) {
+        alert(
+          error instanceof Error
+            ? error.message
+            : "Không thể tải dữ liệu bài giảng."
+        );
+      } finally {
+        setLoading(false);
+      }
     }
-  }
+
+    loadLessons();
+  }, []);
 
   async function handlePdfUpload(file: File) {
     if (file.type !== "application/pdf") {
@@ -119,7 +177,7 @@ export default function LessonsPage() {
     setShowForm(true);
   }
 
-  function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
+  async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
 
     if (!form.title.trim()) {
@@ -127,25 +185,62 @@ export default function LessonsPage() {
       return;
     }
 
-    const lessonData: Lesson = {
-      ...form,
-      id: editingId ?? Date.now(),
-    };
+    try {
+      const response = await fetch(
+        editingId !== null
+          ? `/api/admin/lessons/${editingId}`
+          : "/api/admin/lessons",
+        {
+          method: editingId !== null ? "PUT" : "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(form),
+        }
+      );
 
-    const updated =
-      editingId !== null
-        ? lessons.map((item) =>
-            item.id === editingId ? lessonData : item
-          )
-        : [...lessons, lessonData];
+      const data = await response.json();
 
-    saveLessons(updated);
-    resetForm();
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || "Không thể lưu bài giảng.");
+      }
+
+      const listResponse = await fetch("/api/admin/lessons", {
+        cache: "no-store",
+      });
+      const listData = await listResponse.json();
+
+      if (!listResponse.ok || !listData.success) {
+        throw new Error("Đã lưu nhưng không thể tải lại danh sách.");
+      }
+
+      setLessons(listData.lessons);
+      resetForm();
+      alert("Đã lưu bài giảng thành công!");
+    } catch (error) {
+      alert(
+        error instanceof Error ? error.message : "Có lỗi khi lưu bài giảng."
+      );
+    }
   }
 
-  function handleDelete(id: number) {
-    if (confirm("Bạn có chắc muốn xóa bài giảng này?")) {
-      saveLessons(lessons.filter((item) => item.id !== id));
+  async function handleDelete(id: number) {
+    if (!confirm("Bạn có chắc muốn xóa bài giảng này?")) return;
+
+    try {
+      const response = await fetch(`/api/admin/lessons/${id}`, {
+        method: "DELETE",
+      });
+      const data = await response.json();
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || "Không thể xóa bài giảng.");
+      }
+
+      setLessons((previous) => previous.filter((item) => item.id !== id));
+      alert("Đã xóa bài giảng.");
+    } catch (error) {
+      alert(
+        error instanceof Error ? error.message : "Có lỗi khi xóa bài giảng."
+      );
     }
   }
 
@@ -385,7 +480,7 @@ export default function LessonsPage() {
                         className="w-full rounded-lg border bg-white p-3 text-sm text-gray-700"
                       />
                       <p className="mt-1 text-xs text-gray-500">
-                        Nội dung được lưu cùng bài giảng trên trình duyệt này.
+                        Nội dung PDF được lưu cùng bài giảng trên hệ thống.
                       </p>
                     </div>
                   )}
@@ -476,6 +571,17 @@ export default function LessonsPage() {
                       <p className="mt-1 text-xs text-blue-600">
                         PDF: {item.fileName}
                       </p>
+                    )}
+
+                    {item.uploadedPdf && (
+                      <a
+                        href={`/api/pdf/${encodeURIComponent(item.uploadedPdf)}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="mt-1 inline-block text-xs font-medium text-blue-700 hover:underline"
+                      >
+                        Xem PDF
+                      </a>
                     )}
 
                     {item.pdfText && (

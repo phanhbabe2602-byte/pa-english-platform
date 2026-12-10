@@ -57,27 +57,48 @@ export default function SalaryPage() {
   const [paymentNote, setPaymentNote] = useState("");
 
   useEffect(() => {
-    try {
-      const savedTeachers = JSON.parse(
-        localStorage.getItem("pa_teachers") || "[]"
-      );
-      const savedRecords = JSON.parse(
-        localStorage.getItem("pa_teacher_salary") || "[]"
-      );
+    const loadData = async () => {
+      try {
+        const [teacherResponse, salaryResponse] = await Promise.all([
+          fetch("/api/admin/teachers").then((res) => res.json()),
+          fetch("/api/admin/salary").then((res) => res.json()),
+        ]);
 
-      if (Array.isArray(savedTeachers)) setTeachers(savedTeachers);
-      if (Array.isArray(savedRecords)) setRecords(savedRecords);
-    } catch {
-      alert("Không thể đọc dữ liệu lương giáo viên.");
-    }
-    setLoaded(true);
+        if (!teacherResponse.success) {
+          throw new Error(teacherResponse.message || "Không thể tải giáo viên.");
+        }
+
+        if (!salaryResponse.success) {
+          throw new Error(salaryResponse.message || "Không thể tải bảng lương.");
+        }
+
+        setTeachers(
+          teacherResponse.teachers
+            .filter(
+              (teacher: any) =>
+                teacher.approval_status === "approved" &&
+                teacher.is_active
+            )
+            .map((teacher: any) => ({
+              id: teacher.id,
+              name: teacher.full_name,
+              phone: teacher.phone || "",
+              salary: teacher.salary || "",
+              workType: teacher.work_type || "Part-time",
+            }))
+        );
+
+        setRecords(salaryResponse.records || []);
+      } catch (error) {
+        console.error("Load salary data error:", error);
+        alert("Không thể tải danh sách giáo viên hoặc dữ liệu lương.");
+      } finally {
+        setLoaded(true);
+      }
+    };
+
+    loadData();
   }, []);
-
-  useEffect(() => {
-    if (loaded) {
-      localStorage.setItem("pa_teacher_salary", JSON.stringify(records));
-    }
-  }, [records, loaded]);
 
   const getPaid = (record: SalaryRecord) =>
     record.payments.reduce((sum, payment) => sum + payment.amount, 0);
@@ -110,7 +131,7 @@ export default function SalaryPage() {
   const totalPaid = records.reduce((sum, item) => sum + getPaid(item), 0);
   const totalDebt = records.reduce((sum, item) => sum + getDebt(item), 0);
 
-  function createRecord() {
+  async function createRecord() {
     const teacher = teachers.find(
       (item) => item.id === Number(form.teacherId)
     );
@@ -137,25 +158,43 @@ export default function SalaryPage() {
       return;
     }
 
-    const newRecord: SalaryRecord = {
-      id: Date.now(),
-      teacherId: teacher.id,
-      teacherName: teacher.name,
-      month: form.month,
-      workType: form.workType,
-      hours,
-      hourlyRate,
-      total,
-      payments: [],
-      note: form.note,
-    };
+    try {
+      const response = await fetch("/api/admin/salary", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          teacherId: teacher.id,
+          month: form.month,
+          workType: form.workType,
+          hours,
+          hourlyRate,
+          total,
+          note: form.note,
+        }),
+      });
 
-    setRecords((current) => [newRecord, ...current]);
-    setForm(emptyForm);
-    setShowForm(false);
+      const result = await response.json();
+
+      if (!response.ok || !result.success) {
+        throw new Error(result.message || "Không thể tạo bảng lương.");
+      }
+
+      const refresh = await fetch("/api/admin/salary").then((res) => res.json());
+
+      if (!refresh.success) {
+        throw new Error(refresh.message || "Không thể tải lại bảng lương.");
+      }
+
+      setRecords(refresh.records || []);
+      setForm(emptyForm);
+      setShowForm(false);
+      alert("Tạo bảng lương thành công.");
+    } catch (error) {
+      alert(error instanceof Error ? error.message : "Không thể tạo bảng lương.");
+    }
   }
 
-  function addPayment() {
+  async function addPayment() {
     if (!paymentRecord) return;
 
     const amount = Number(paymentAmount);
@@ -170,29 +209,65 @@ export default function SalaryPage() {
       return;
     }
 
-    const payment: Payment = {
-      id: Date.now(),
-      amount,
-      date: new Date().toISOString().slice(0, 10),
-      note: paymentNote,
-    };
+    try {
+      const response = await fetch(
+        `/api/admin/salary/${paymentRecord.id}/payments`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            amount,
+            note: paymentNote,
+          }),
+        }
+      );
 
-    setRecords((current) =>
-      current.map((record) =>
-        record.id === paymentRecord.id
-          ? { ...record, payments: [...record.payments, payment] }
-          : record
-      )
-    );
+      const result = await response.json();
 
-    setPaymentRecord(null);
-    setPaymentAmount("");
-    setPaymentNote("");
+      if (!response.ok || !result.success) {
+        throw new Error(result.message || "Không thể ghi nhận thanh toán.");
+      }
+
+      const refresh = await fetch("/api/admin/salary").then((res) => res.json());
+
+      if (!refresh.success) {
+        throw new Error(refresh.message || "Không thể tải lại bảng lương.");
+      }
+
+      setRecords(refresh.records || []);
+      setPaymentRecord(null);
+      setPaymentAmount("");
+      setPaymentNote("");
+      alert("Ghi nhận thanh toán thành công.");
+    } catch (error) {
+      alert(error instanceof Error ? error.message : "Không thể ghi nhận thanh toán.");
+    }
   }
 
-  function deleteRecord(id: number) {
-    if (confirm("Bạn có chắc muốn xóa bảng lương này?")) {
-      setRecords((current) => current.filter((item) => item.id !== id));
+  async function deleteRecord(id: number) {
+    if (!confirm("Bạn có chắc muốn xóa bảng lương này?")) return;
+
+    try {
+      const response = await fetch(`/api/admin/salary/${id}`, {
+        method: "DELETE",
+      });
+
+      const result = await response.json();
+
+      if (!response.ok || !result.success) {
+        throw new Error(result.message || "Không thể xóa bảng lương.");
+      }
+
+      const refresh = await fetch("/api/admin/salary").then((res) => res.json());
+
+      if (!refresh.success) {
+        throw new Error(refresh.message || "Không thể tải lại bảng lương.");
+      }
+
+      setRecords(refresh.records || []);
+      alert("Xóa bảng lương thành công.");
+    } catch (error) {
+      alert(error instanceof Error ? error.message : "Không thể xóa bảng lương.");
     }
   }
 

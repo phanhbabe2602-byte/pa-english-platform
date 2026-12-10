@@ -43,7 +43,6 @@ const money = (value: number) =>
 export default function FeesPage() {
   const [students, setStudents] = useState<Student[]>([]);
   const [fees, setFees] = useState<Fee[]>([]);
-  const [loaded, setLoaded] = useState(false);
   const [form, setForm] = useState(emptyForm);
   const [showForm, setShowForm] = useState(false);
   const [search, setSearch] = useState("");
@@ -53,27 +52,31 @@ export default function FeesPage() {
   const [paymentNote, setPaymentNote] = useState("");
 
   useEffect(() => {
-    try {
-      const savedStudents = JSON.parse(
-        localStorage.getItem("pa_students") || "[]"
-      );
-      const savedFees = JSON.parse(
-        localStorage.getItem("pa_fees") || "[]"
-      );
+    const loadData = async () => {
+      try {
+        const [studentResponse, feeResponse] = await Promise.all([
+          fetch("/api/admin/students").then((res) => res.json()),
+          fetch("/api/admin/fees").then((res) => res.json()),
+        ]);
 
-      if (Array.isArray(savedStudents)) setStudents(savedStudents);
-      if (Array.isArray(savedFees)) setFees(savedFees);
-    } catch {
-      alert("Không thể đọc dữ liệu học phí.");
-    }
-    setLoaded(true);
+        if (!studentResponse.success) {
+          throw new Error(studentResponse.message || "Không thể tải học viên.");
+        }
+
+        if (!feeResponse.success) {
+          throw new Error(feeResponse.message || "Không thể tải học phí.");
+        }
+
+        setStudents(studentResponse.students || []);
+        setFees(feeResponse.fees || []);
+      } catch (error) {
+        console.error("Load fee data error:", error);
+        alert(error instanceof Error ? error.message : "Không thể tải dữ liệu học phí.");
+      }
+    };
+
+    loadData();
   }, []);
-
-  useEffect(() => {
-    if (loaded) {
-      localStorage.setItem("pa_fees", JSON.stringify(fees));
-    }
-  }, [fees, loaded]);
 
   const getPaid = (fee: Fee) =>
     fee.payments.reduce((sum, payment) => sum + payment.amount, 0);
@@ -105,7 +108,7 @@ export default function FeesPage() {
   const paidAmount = fees.reduce((sum, fee) => sum + getPaid(fee), 0);
   const debtAmount = fees.reduce((sum, fee) => sum + getDebt(fee), 0);
 
-  function createFee() {
+  async function createFee() {
     const student = students.find(
       (item) => item.id === Number(form.studentId)
     );
@@ -122,24 +125,41 @@ export default function FeesPage() {
       return;
     }
 
-    const newFee: Fee = {
-      id: Date.now(),
-      studentId: student.id,
-      studentName: student.name,
-      className: student.className || "Chưa xếp lớp",
-      title: form.title.trim() || "Học phí",
-      total,
-      dueDate: form.dueDate,
-      payments: [],
-      note: form.note,
-    };
+    try {
+      const response = await fetch("/api/admin/fees", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          studentId: student.id,
+          title: form.title.trim() || "Học phí",
+          total,
+          dueDate: form.dueDate,
+          note: form.note,
+        }),
+      });
 
-    setFees((current) => [newFee, ...current]);
-    setForm(emptyForm);
-    setShowForm(false);
+      const result = await response.json();
+
+      if (!response.ok || !result.success) {
+        throw new Error(result.message || "Không thể tạo khoản học phí.");
+      }
+
+      const refresh = await fetch("/api/admin/fees").then((res) => res.json());
+
+      if (!refresh.success) {
+        throw new Error(refresh.message || "Không thể tải lại học phí.");
+      }
+
+      setFees(refresh.fees || []);
+      setForm(emptyForm);
+      setShowForm(false);
+      alert("Tạo khoản học phí thành công.");
+    } catch (error) {
+      alert(error instanceof Error ? error.message : "Không thể tạo khoản học phí.");
+    }
   }
 
-  function addPayment() {
+  async function addPayment() {
     if (!paymentFee) return;
 
     const amount = Number(paymentAmount);
@@ -154,29 +174,65 @@ export default function FeesPage() {
       return;
     }
 
-    const payment: Payment = {
-      id: Date.now(),
-      amount,
-      date: new Date().toISOString().slice(0, 10),
-      note: paymentNote,
-    };
+    try {
+      const response = await fetch(
+        `/api/admin/fees/${paymentFee.id}/payments`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            amount,
+            note: paymentNote,
+          }),
+        }
+      );
 
-    setFees((current) =>
-      current.map((fee) =>
-        fee.id === paymentFee.id
-          ? { ...fee, payments: [...fee.payments, payment] }
-          : fee
-      )
-    );
+      const result = await response.json();
 
-    setPaymentFee(null);
-    setPaymentAmount("");
-    setPaymentNote("");
+      if (!response.ok || !result.success) {
+        throw new Error(result.message || "Không thể ghi nhận thanh toán.");
+      }
+
+      const refresh = await fetch("/api/admin/fees").then((res) => res.json());
+
+      if (!refresh.success) {
+        throw new Error(refresh.message || "Không thể tải lại học phí.");
+      }
+
+      setFees(refresh.fees || []);
+      setPaymentFee(null);
+      setPaymentAmount("");
+      setPaymentNote("");
+      alert("Ghi nhận thanh toán thành công.");
+    } catch (error) {
+      alert(error instanceof Error ? error.message : "Không thể ghi nhận thanh toán.");
+    }
   }
 
-  function deleteFee(id: number) {
-    if (confirm("Bạn có chắc muốn xóa khoản học phí này?")) {
-      setFees((current) => current.filter((fee) => fee.id !== id));
+  async function deleteFee(id: number) {
+    if (!confirm("Bạn có chắc muốn xóa khoản học phí này?")) return;
+
+    try {
+      const response = await fetch(`/api/admin/fees/${id}`, {
+        method: "DELETE",
+      });
+
+      const result = await response.json();
+
+      if (!response.ok || !result.success) {
+        throw new Error(result.message || "Không thể xóa khoản học phí.");
+      }
+
+      const refresh = await fetch("/api/admin/fees").then((res) => res.json());
+
+      if (!refresh.success) {
+        throw new Error(refresh.message || "Không thể tải lại học phí.");
+      }
+
+      setFees(refresh.fees || []);
+      alert("Xóa khoản học phí thành công.");
+    } catch (error) {
+      alert(error instanceof Error ? error.message : "Không thể xóa khoản học phí.");
     }
   }
 

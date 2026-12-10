@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useEffect, useState } from "react";
@@ -8,52 +7,74 @@ type ClassItem = {
   name: string;
   code: string;
   level: string;
+  teacherId: number | null;
   teacher: string;
   schedule: string;
   capacity: number;
   status: string;
 };
 
+type TeacherItem = {
+  id: number;
+  full_name: string;
+  approval_status: string;
+  is_active: boolean;
+};
+
 const emptyForm = {
   name: "",
   code: "",
   level: "Beginner",
-  teacher: "",
-  schedule: "",
+  teacherId: "",
   capacity: 10,
   status: "Đang tuyển sinh",
 };
 
 export default function ClassesPage() {
   const [classes, setClasses] = useState<ClassItem[]>([]);
-  const [loaded, setLoaded] = useState(false);
+  const [teachers, setTeachers] = useState<TeacherItem[]>([]);
   const [form, setForm] = useState(emptyForm);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [search, setSearch] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
 
-  useEffect(() => {
+  async function loadData() {
     try {
-      const saved = localStorage.getItem("pa_classes");
-      if (saved) {
-        const data = JSON.parse(saved);
-        if (Array.isArray(data)) setClasses(data);
+      const [classResponse, teacherResponse] = await Promise.all([
+        fetch("/api/admin/classes"),
+        fetch("/api/admin/teachers"),
+      ]);
+
+      const classData = await classResponse.json();
+      const teacherData = await teacherResponse.json();
+
+      if (!classResponse.ok || !classData.success) {
+        throw new Error(classData.message || "Không thể tải danh sách lớp.");
       }
-    } catch {
-      console.error("Không thể đọc dữ liệu lớp học.");
+
+      if (!teacherResponse.ok || !teacherData.success) {
+        throw new Error(teacherData.message || "Không thể tải danh sách giáo viên.");
+      }
+
+      setClasses(classData.classes);
+      setTeachers(
+        teacherData.teachers.filter(
+          (teacher: TeacherItem) =>
+            teacher.approval_status === "approved" && teacher.is_active
+        )
+      );
+    } catch (error) {
+      alert(error instanceof Error ? error.message : "Không thể tải dữ liệu.");
+    } finally {
+      setLoading(false);
     }
-    setLoaded(true);
-  }, []);
+  }
 
   useEffect(() => {
-    if (loaded) {
-      try {
-        localStorage.setItem("pa_classes", JSON.stringify(classes));
-      } catch {
-        alert("Không thể lưu dữ liệu lớp học.");
-      }
-    }
-  }, [classes, loaded]);
+    loadData();
+  }, []);
 
   function updateField(field: string, value: string | number) {
     setForm((current) => ({ ...current, [field]: value }));
@@ -65,49 +86,48 @@ export default function ClassesPage() {
     setShowForm(false);
   }
 
-  function saveClass() {
+  async function saveClass() {
     if (!form.name.trim() || !form.code.trim()) {
       alert("Vui lòng nhập tên lớp và mã lớp.");
       return;
     }
 
-    if (!Number.isFinite(form.capacity) || form.capacity < 1) {
+    if (!Number.isSafeInteger(form.capacity) || form.capacity < 1) {
       alert("Sĩ số tối đa phải lớn hơn 0.");
       return;
     }
 
-    const duplicate = classes.some(
-      (item) =>
-        item.code.toLowerCase() === form.code.trim().toLowerCase() &&
-        item.id !== editingId
-    );
+    setSaving(true);
 
-    if (duplicate) {
-      alert("Mã lớp này đã tồn tại. Vui lòng chọn mã khác.");
-      return;
-    }
-
-    if (editingId !== null) {
-      setClasses((current) =>
-        current.map((item) =>
-          item.id === editingId
-            ? { ...form, id: editingId, name: form.name.trim(), code: form.code.trim() }
-            : item
-        )
-      );
-    } else {
-      setClasses((current) => [
-        ...current,
+    try {
+      const response = await fetch(
+        editingId !== null
+          ? `/api/admin/classes/${editingId}`
+          : "/api/admin/classes",
         {
-          ...form,
-          name: form.name.trim(),
-          code: form.code.trim(),
-          id: Date.now(),
-        },
-      ]);
-    }
+          method: editingId !== null ? "PATCH" : "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ...form,
+            teacherId: form.teacherId || null,
+          }),
+        }
+      );
 
-    resetForm();
+      const data = await response.json();
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || "Không thể lưu lớp học.");
+      }
+
+      await loadData();
+      resetForm();
+      alert(data.message || "Lưu lớp học thành công.");
+    } catch (error) {
+      alert(error instanceof Error ? error.message : "Có lỗi xảy ra.");
+    } finally {
+      setSaving(false);
+    }
   }
 
   function editClass(item: ClassItem) {
@@ -115,8 +135,7 @@ export default function ClassesPage() {
       name: item.name,
       code: item.code,
       level: item.level,
-      teacher: item.teacher,
-      schedule: item.schedule,
+      teacherId: item.teacherId ? String(item.teacherId) : "",
       capacity: item.capacity,
       status: item.status,
     });
@@ -124,9 +143,24 @@ export default function ClassesPage() {
     setShowForm(true);
   }
 
-  function deleteClass(id: number) {
-    if (confirm("Bạn có chắc chắn muốn xóa lớp học này?")) {
-      setClasses((current) => current.filter((item) => item.id !== id));
+  async function deleteClass(id: number) {
+    if (!confirm("Bạn có chắc chắn muốn xóa lớp học này?")) return;
+
+    try {
+      const response = await fetch(`/api/admin/classes/${id}`, {
+        method: "DELETE",
+      });
+
+      const data = await response.json();
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || "Không thể xóa lớp học.");
+      }
+
+      await loadData();
+      alert(data.message || "Xóa lớp học thành công.");
+    } catch (error) {
+      alert(error instanceof Error ? error.message : "Có lỗi xảy ra.");
     }
   }
 
@@ -268,22 +302,23 @@ export default function ClassesPage() {
 
                 <div>
                   <label className={labelClass}>Giáo viên phụ trách</label>
-                  <input
+                  <select
                     className={inputClass}
-                    value={form.teacher}
-                    onChange={(e) => updateField("teacher", e.target.value)}
-                    placeholder="Nhập tên giáo viên"
-                  />
-                </div>
-
-                <div>
-                  <label className={labelClass}>Lịch học</label>
-                  <input
-                    className={inputClass}
-                    value={form.schedule}
-                    onChange={(e) => updateField("schedule", e.target.value)}
-                    placeholder="Ví dụ: T2, T4 - 19:00"
-                  />
+                    value={form.teacherId}
+                    onChange={(e) => updateField("teacherId", e.target.value)}
+                  >
+                    <option value="">Chưa phân công</option>
+                    {teachers.map((teacher) => (
+                      <option key={teacher.id} value={teacher.id}>
+                        {teacher.full_name}
+                      </option>
+                    ))}
+                  </select>
+                  {teachers.length === 0 && (
+                    <p className="mt-1 text-xs text-amber-600">
+                      Chưa có giáo viên nào được duyệt và đang hoạt động.
+                    </p>
+                  )}
                 </div>
 
                 <div>
@@ -297,7 +332,7 @@ export default function ClassesPage() {
                   />
                 </div>
 
-                <div className="md:col-span-2">
+                <div>
                   <label className={labelClass}>Trạng thái</label>
                   <select
                     className={inputClass}
@@ -312,18 +347,24 @@ export default function ClassesPage() {
                 </div>
               </div>
 
+              <p className="mt-4 rounded-xl bg-blue-50 p-3 text-sm text-blue-700">
+                Lịch học được thiết lập riêng tại mục Quản lý lịch học sau khi tạo lớp.
+              </p>
+
               <div className="mt-8 flex flex-wrap justify-end gap-3 border-t pt-5">
                 <button
                   onClick={resetForm}
+                  disabled={saving}
                   className="rounded-xl border border-slate-300 px-6 py-3 font-medium text-slate-700 hover:bg-slate-50"
                 >
                   Hủy
                 </button>
                 <button
                   onClick={saveClass}
-                  className="rounded-xl bg-blue-600 px-6 py-3 font-semibold text-white hover:bg-blue-700"
+                  disabled={saving}
+                  className="rounded-xl bg-blue-600 px-6 py-3 font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
                 >
-                  Lưu lớp học
+                  {saving ? "Đang lưu..." : "Lưu lớp học"}
                 </button>
               </div>
             </section>
@@ -353,40 +394,50 @@ export default function ClassesPage() {
                 </tr>
               </thead>
               <tbody>
-                {filteredClasses.map((item) => (
-                  <tr key={item.id} className="border-t">
-                    <td className="p-4 font-semibold">{item.name}</td>
-                    <td className="p-4">{item.code}</td>
-                    <td className="p-4">{item.level}</td>
-                    <td className="p-4">{item.teacher || "Chưa phân công"}</td>
-                    <td className="p-4">{item.schedule || "Chưa thiết lập"}</td>
-                    <td className="p-4">{item.capacity}</td>
-                    <td className="p-4">{item.status}</td>
-                    <td className="p-4">
-                      <div className="flex gap-3">
-                        <button
-                          onClick={() => editClass(item)}
-                          className="font-medium text-blue-600"
-                        >
-                          Sửa
-                        </button>
-                        <button
-                          onClick={() => deleteClass(item.id)}
-                          className="font-medium text-red-600"
-                        >
-                          Xóa
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-
-                {filteredClasses.length === 0 && (
+                {loading ? (
                   <tr>
                     <td colSpan={8} className="p-10 text-center text-slate-400">
-                      Chưa có lớp học nào. Hãy tạo lớp học đầu tiên.
+                      Đang tải dữ liệu...
                     </td>
                   </tr>
+                ) : (
+                  <>
+                    {filteredClasses.map((item) => (
+                      <tr key={item.id} className="border-t">
+                        <td className="p-4 font-semibold">{item.name}</td>
+                        <td className="p-4">{item.code}</td>
+                        <td className="p-4">{item.level}</td>
+                        <td className="p-4">{item.teacher || "Chưa phân công"}</td>
+                        <td className="p-4">{item.schedule || "Chưa thiết lập"}</td>
+                        <td className="p-4">{item.capacity}</td>
+                        <td className="p-4">{item.status}</td>
+                        <td className="p-4">
+                          <div className="flex gap-3">
+                            <button
+                              onClick={() => editClass(item)}
+                              className="font-medium text-blue-600"
+                            >
+                              Sửa
+                            </button>
+                            <button
+                              onClick={() => deleteClass(item.id)}
+                              className="font-medium text-red-600"
+                            >
+                              Xóa
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+
+                    {filteredClasses.length === 0 && (
+                      <tr>
+                        <td colSpan={8} className="p-10 text-center text-slate-400">
+                          Chưa có lớp học nào. Hãy tạo lớp học đầu tiên.
+                        </td>
+                      </tr>
+                    )}
+                  </>
                 )}
               </tbody>
             </table>

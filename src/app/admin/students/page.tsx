@@ -1,202 +1,87 @@
-
 "use client";
 
 import { useEffect, useState } from "react";
-type RegisteredStudent = {
+
+type Student = {
   id: number;
   name: string;
   email: string;
   phone: string;
   is_active: boolean;
   created_at: string;
-};
-type Student = {
-  id: number;
-  name: string;
-  phone: string;
-  level: string;
-  status: string;
   birthday: string;
   gender: string;
   address: string;
   parentName: string;
   parentPhone: string;
   relationship: string;
+  level: string;
+  status: string;
   className: string;
   enrollmentDate: string;
 };
 
 const emptyForm = {
   name: "",
+  email: "",
   phone: "",
-  level: "Beginner",
-  status: "Đang học",
   birthday: "",
   gender: "",
   address: "",
   parentName: "",
   parentPhone: "",
   relationship: "Mẹ",
+  level: "Beginner",
+  status: "Đang học",
   className: "",
   enrollmentDate: "",
 };
 
-export default function StudentsPage() {
-      async function loadRegisteredStudents() {
-    try {
-      setAccountsLoading(true);
+type StudentForm = typeof emptyForm;
 
+export default function StudentsPage() {
+  const [students, setStudents] = useState<Student[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [form, setForm] = useState<StudentForm>(emptyForm);
+  const [search, setSearch] = useState("");
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [showForm, setShowForm] = useState(false);
+  const [credentials, setCredentials] = useState<{
+    email: string;
+    password: string;
+  } | null>(null);
+
+  async function loadStudents() {
+    try {
+      setLoading(true);
       const response = await fetch("/api/admin/students", {
         cache: "no-store",
       });
-
       const data = await response.json();
 
       if (!response.ok || !data.success) {
         throw new Error(data.message || "Không thể tải danh sách học viên.");
       }
 
-      setRegisteredStudents(data.students);
+      setStudents(data.students || []);
     } catch (error) {
-      console.error("Load registered students error:", error);
-      alert("Không thể tải tài khoản học viên từ hệ thống.");
+      console.error("Load students error:", error);
+      alert(
+        error instanceof Error
+          ? error.message
+          : "Không thể tải danh sách học viên."
+      );
     } finally {
-      setAccountsLoading(false);
+      setLoading(false);
     }
   }
-    async function toggleStudentStatus(student: RegisteredStudent) {
-    const nextStatus = !student.is_active;
-    const action = nextStatus ? "mở khóa" : "khóa";
-
-    const confirmed = window.confirm(
-      `Em có chắc chắn muốn ${action} tài khoản ${student.name}?`
-    );
-
-    if (!confirmed) return;
-
-    try {
-      const response = await fetch(
-        `/api/admin/students/${student.id}/status`,
-        {
-          method: "PATCH",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            is_active: nextStatus,
-          }),
-        }
-      );
-
-      const data = await response.json();
-
-      if (!response.ok || !data.success) {
-        throw new Error(data.message || "Không thể cập nhật tài khoản.");
-      }
-
-      setRegisteredStudents((previous) =>
-        previous.map((item) =>
-          item.id === student.id
-            ? { ...item, is_active: nextStatus }
-            : item
-        )
-      );
-
-      alert(data.message);
-    } catch (error) {
-      console.error("Toggle student status error:", error);
-      alert(
-        error instanceof Error
-          ? error.message
-          : "Có lỗi xảy ra khi cập nhật tài khoản."
-      );
-    }
-  }
-
-  async function deleteRegisteredStudent(student: RegisteredStudent) {
-    const confirmed = window.confirm(
-      `CẢNH BÁO: Bạn có chắc chắn muốn xóa tài khoản "${student.name}" (${student.email}) không?\n\nTài khoản đăng nhập và hồ sơ học viên liên kết sẽ bị xóa vĩnh viễn. Thao tác này không thể hoàn tác.`
-    );
-
-    if (!confirmed) return;
-
-    try {
-      const response = await fetch(
-        `/api/admin/students/${student.id}`,
-        {
-          method: "DELETE",
-        }
-      );
-
-      const data = await response.json();
-
-      if (!response.ok || !data.success) {
-        throw new Error(data.message || "Không thể xóa tài khoản.");
-      }
-
-      setRegisteredStudents((previous) =>
-        previous.filter((item) => item.id !== student.id)
-      );
-
-      alert(data.message);
-    } catch (error) {
-      console.error("Delete student error:", error);
-      alert(
-        error instanceof Error
-          ? error.message
-          : "Có lỗi xảy ra khi xóa tài khoản."
-      );
-    }
-  }
-
-
-  const [students, setStudents] = useState<Student[]>([]);
-  const [registeredStudents, setRegisteredStudents] = useState<RegisteredStudent[]>([]);
-const [accountsLoading, setAccountsLoading] = useState(true);
-  const [loaded, setLoaded] = useState(false);
-  const [form, setForm] = useState(emptyForm);
-  const [search, setSearch] = useState("");
-  const [editingId, setEditingId] = useState<number | null>(null);
-  const [showForm, setShowForm] = useState(false);
-
-    useEffect(() => {
-    loadRegisteredStudents();
-  }, []);
 
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem("pa_students");
-
-      if (saved) {
-        const data = JSON.parse(saved);
-        if (Array.isArray(data)) {
-          setStudents(
-            data.map((s) => ({
-              ...emptyForm,
-              ...s,
-              id: Number(s.id),
-            }))
-          );
-        }
-      }
-    } catch {
-      console.error("Không thể đọc dữ liệu học viên.");
-    }
-
-    setLoaded(true);
+    loadStudents();
   }, []);
 
-  useEffect(() => {
-    if (loaded) {
-      try {
-        localStorage.setItem("pa_students", JSON.stringify(students));
-      } catch {
-        alert("Không thể lưu dữ liệu. Bộ nhớ trình duyệt có thể đã đầy.");
-      }
-    }
-  }, [students, loaded]);
-
-  function updateField(field: string, value: string) {
+  function updateField(field: keyof StudentForm, value: string) {
     setForm((current) => ({ ...current, [field]: value }));
   }
 
@@ -206,63 +91,177 @@ const [accountsLoading, setAccountsLoading] = useState(true);
     setShowForm(false);
   }
 
-  function saveStudent() {
-    if (!form.name.trim() || !form.phone.trim()) {
-      alert("Vui lòng nhập họ tên và số điện thoại học viên.");
-      return;
-    }
-
-    if (editingId !== null) {
-      setStudents((current) =>
-        current.map((s) =>
-          s.id === editingId ? { ...form, id: editingId } : s
-        )
-      );
-    } else {
-      setStudents((current) => [
-        ...current,
-        { ...form, id: Date.now() },
-      ]);
-    }
-
-    resetForm();
+  function openCreateForm() {
+    setForm(emptyForm);
+    setEditingId(null);
+    setShowForm(true);
   }
 
   function editStudent(student: Student) {
     setForm({
-      name: student.name,
-      phone: student.phone,
-      level: student.level,
-      status: student.status,
-      birthday: student.birthday,
-      gender: student.gender,
-      address: student.address,
-      parentName: student.parentName,
-      parentPhone: student.parentPhone,
-      relationship: student.relationship,
-      className: student.className,
-      enrollmentDate: student.enrollmentDate,
+      name: student.name || "",
+      email: student.email || "",
+      phone: student.phone || "",
+      birthday: student.birthday ? String(student.birthday).slice(0, 10) : "",
+      gender: student.gender || "",
+      address: student.address || "",
+      parentName: student.parentName || "",
+      parentPhone: student.parentPhone || "",
+      relationship: student.relationship || "Mẹ",
+      level: student.level || "Beginner",
+      status: student.status || "Đang học",
+      className: student.className || "",
+      enrollmentDate: student.enrollmentDate
+        ? String(student.enrollmentDate).slice(0, 10)
+        : "",
     });
-
     setEditingId(student.id);
     setShowForm(true);
   }
 
-  function deleteStudent(id: number) {
-    if (confirm("Bạn có chắc chắn muốn xóa học viên này?")) {
-      setStudents((current) => current.filter((s) => s.id !== id));
+  async function saveStudent(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    if (!form.name.trim() || !form.email.trim() || !form.phone.trim()) {
+      alert("Vui lòng nhập họ tên, email và số điện thoại học viên.");
+      return;
+    }
+
+    try {
+      setSaving(true);
+
+      const isEditing = editingId !== null;
+      const response = await fetch(
+        isEditing
+          ? `/api/admin/students/${editingId}`
+          : "/api/admin/students/new",
+        {
+          method: isEditing ? "PUT" : "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(form),
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || "Không thể lưu thông tin học viên.");
+      }
+
+      resetForm();
+      await loadStudents();
+
+      if (!isEditing && data.temporaryPassword) {
+        setCredentials({
+          email: data.student.email,
+          password: data.temporaryPassword,
+        });
+      } else {
+        alert(data.message || "Đã cập nhật hồ sơ học viên.");
+      }
+    } catch (error) {
+      console.error("Save student error:", error);
+      alert(
+        error instanceof Error
+          ? error.message
+          : "Có lỗi xảy ra khi lưu học viên."
+      );
+    } finally {
+      setSaving(false);
     }
   }
 
-  const filteredStudents = students.filter((s) =>
-    `${s.name} ${s.phone} ${s.parentName} ${s.parentPhone}`
+  async function toggleStudentStatus(student: Student) {
+    const nextStatus = !student.is_active;
+    const action = nextStatus ? "mở khóa" : "khóa";
+
+    if (
+      !window.confirm(
+        `Bạn có chắc chắn muốn ${action} tài khoản ${student.name}?`
+      )
+    ) {
+      return;
+    }
+
+    try {
+      const response = await fetch(
+        `/api/admin/students/${student.id}/status`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ is_active: nextStatus }),
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || "Không thể cập nhật tài khoản.");
+      }
+
+      setStudents((current) =>
+        current.map((item) =>
+          item.id === student.id
+            ? { ...item, is_active: nextStatus }
+            : item
+        )
+      );
+      alert(data.message);
+    } catch (error) {
+      alert(
+        error instanceof Error
+          ? error.message
+          : "Có lỗi xảy ra khi cập nhật tài khoản."
+      );
+    }
+  }
+
+  async function deleteStudent(student: Student) {
+    const confirmed = window.confirm(
+      `CẢNH BÁO: Bạn có chắc chắn muốn xóa học viên "${student.name}" (${student.email}) không?\n\nTài khoản đăng nhập và hồ sơ học viên liên kết sẽ bị xóa vĩnh viễn. Thao tác này không thể hoàn tác.`
+    );
+
+    if (!confirmed) return;
+
+    try {
+      const response = await fetch(`/api/admin/students/${student.id}`, {
+        method: "DELETE",
+      });
+      const data = await response.json();
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || "Không thể xóa học viên.");
+      }
+
+      setStudents((current) =>
+        current.filter((item) => item.id !== student.id)
+      );
+      alert(data.message);
+    } catch (error) {
+      alert(
+        error instanceof Error
+          ? error.message
+          : "Có lỗi xảy ra khi xóa học viên."
+      );
+    }
+  }
+
+  const filteredStudents = students.filter((student) =>
+    [
+      student.name,
+      student.email,
+      student.phone,
+      student.parentName,
+      student.parentPhone,
+      student.className,
+    ]
+      .join(" ")
       .toLowerCase()
       .includes(search.toLowerCase())
   );
 
   const inputClass =
     "w-full rounded-xl border border-slate-200 bg-white p-3 outline-none focus:border-blue-500";
-
   const labelClass = "mb-2 block text-sm font-medium text-slate-700";
 
   return (
@@ -280,52 +279,44 @@ const [accountsLoading, setAccountsLoading] = useState(true);
             Quản lý học viên
           </h1>
           <p className="mt-2 text-slate-500">
-            Quản lý hồ sơ cá nhân, phụ huynh và quá trình học tập.
+            Quản lý tài khoản, hồ sơ cá nhân, phụ huynh và quá trình học tập.
           </p>
         </header>
 
         <div className="mb-7 grid gap-5 sm:grid-cols-3">
-  {[
-    {
-      title: "Tổng học viên",
-      value: registeredStudents.length,
-    },
-    {
-      title: "Đang hoạt động",
-      value: registeredStudents.filter((s) => s.is_active).length,
-    },
-    {
-      title: "Đã khóa",
-      value: registeredStudents.filter((s) => !s.is_active).length,
-    },
-  ].map((item) => (
-    <div
-      key={item.title}
-      className="rounded-2xl border bg-white p-6 shadow-sm"
-    >
-      <p className="text-sm text-slate-500">{item.title}</p>
-      <p className="mt-3 text-3xl font-bold text-blue-700">
-        {accountsLoading ? "..." : item.value}
-      </p>
-    </div>
-  ))}
-</div>
+          {[
+            { title: "Tổng học viên", value: students.length },
+            {
+              title: "Đang hoạt động",
+              value: students.filter((s) => s.is_active).length,
+            },
+            {
+              title: "Đã khóa",
+              value: students.filter((s) => !s.is_active).length,
+            },
+          ].map((item) => (
+            <div
+              key={item.title}
+              className="rounded-2xl border bg-white p-6 shadow-sm"
+            >
+              <p className="text-sm text-slate-500">{item.title}</p>
+              <p className="mt-3 text-3xl font-bold text-blue-700">
+                {loading ? "..." : item.value}
+              </p>
+            </div>
+          ))}
+        </div>
 
         <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
           <div>
-  <h2 className="text-xl font-bold">Danh sách học viên</h2>
-  <p className="mt-1 text-sm text-slate-500">
-    Tổng số: {students.length} hồ sơ
-    {" · "}
-    Đang hiển thị: {filteredStudents.length} học viên
-  </p>
-</div>
+            <h2 className="text-xl font-bold">Danh sách học viên</h2>
+            <p className="mt-1 text-sm text-slate-500">
+              Tổng số: {students.length} học viên · Đang hiển thị:{" "}
+              {filteredStudents.length} học viên
+            </p>
+          </div>
           <button
-            onClick={() => {
-              setForm(emptyForm);
-              setEditingId(null);
-              setShowForm(true);
-            }}
+            onClick={openCreateForm}
             className="rounded-xl bg-blue-600 px-5 py-3 font-semibold text-white hover:bg-blue-700"
           >
             + Thêm học viên
@@ -335,10 +326,7 @@ const [accountsLoading, setAccountsLoading] = useState(true);
         {showForm && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3 md:p-6">
             <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                saveStudent();
-              }}
+              onSubmit={saveStudent}
               className="max-h-[90vh] w-full max-w-4xl overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl md:p-7"
             >
               <div className="mb-6 flex items-center justify-between border-b pb-4">
@@ -346,10 +334,12 @@ const [accountsLoading, setAccountsLoading] = useState(true);
                   <h2 className="text-xl font-bold">
                     {editingId !== null
                       ? "Chỉnh sửa hồ sơ học viên"
-                      : "Tạo hồ sơ học viên mới"}
+                      : "Tạo tài khoản và hồ sơ học viên"}
                   </h2>
                   <p className="mt-1 text-sm text-slate-500">
-                    Điền thông tin học viên và phụ huynh.
+                    {editingId !== null
+                      ? "Cập nhật thông tin tài khoản và hồ sơ."
+                      : "Tài khoản đăng nhập sẽ được tạo tự động."}
                   </p>
                 </div>
                 <button
@@ -362,28 +352,62 @@ const [accountsLoading, setAccountsLoading] = useState(true);
               </div>
 
               <h3 className="mb-4 font-semibold text-blue-700">
-                1. Thông tin cá nhân
+                1. Thông tin tài khoản và cá nhân
               </h3>
 
               <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
                 <div>
                   <label className={labelClass}>Họ và tên *</label>
-                  <input required className={inputClass} value={form.name} onChange={(e) => updateField("name", e.target.value)} placeholder="Nhập họ tên" />
+                  <input
+                    required
+                    className={inputClass}
+                    value={form.name}
+                    onChange={(e) => updateField("name", e.target.value)}
+                    placeholder="Nhập họ tên học viên"
+                  />
+                </div>
+
+                <div>
+                  <label className={labelClass}>Email đăng nhập *</label>
+                  <input
+                    required
+                    type="email"
+                    className={inputClass}
+                    value={form.email}
+                    onChange={(e) => updateField("email", e.target.value)}
+                    placeholder="example@email.com"
+                  />
                 </div>
 
                 <div>
                   <label className={labelClass}>Số điện thoại *</label>
-                  <input required className={inputClass} value={form.phone} onChange={(e) => updateField("phone", e.target.value)} placeholder="Số điện thoại" />
+                  <input
+                    required
+                    type="tel"
+                    className={inputClass}
+                    value={form.phone}
+                    onChange={(e) => updateField("phone", e.target.value)}
+                    placeholder="Số điện thoại học viên"
+                  />
                 </div>
 
                 <div>
                   <label className={labelClass}>Ngày sinh</label>
-                  <input type="date" className={inputClass} value={form.birthday} onChange={(e) => updateField("birthday", e.target.value)} />
+                  <input
+                    type="date"
+                    className={inputClass}
+                    value={form.birthday}
+                    onChange={(e) => updateField("birthday", e.target.value)}
+                  />
                 </div>
 
                 <div>
                   <label className={labelClass}>Giới tính</label>
-                  <select className={inputClass} value={form.gender} onChange={(e) => updateField("gender", e.target.value)}>
+                  <select
+                    className={inputClass}
+                    value={form.gender}
+                    onChange={(e) => updateField("gender", e.target.value)}
+                  >
                     <option value="">Chọn giới tính</option>
                     <option>Nam</option>
                     <option>Nữ</option>
@@ -392,13 +416,25 @@ const [accountsLoading, setAccountsLoading] = useState(true);
                 </div>
 
                 <div>
-                  <label className={labelClass}>Địa chỉ</label>
-                  <input className={inputClass} value={form.address} onChange={(e) => updateField("address", e.target.value)} placeholder="Địa chỉ học viên" />
+                  <label className={labelClass}>Ngày nhập học</label>
+                  <input
+                    type="date"
+                    className={inputClass}
+                    value={form.enrollmentDate}
+                    onChange={(e) =>
+                      updateField("enrollmentDate", e.target.value)
+                    }
+                  />
                 </div>
 
-                <div>
-                  <label className={labelClass}>Ngày nhập học</label>
-                  <input type="date" className={inputClass} value={form.enrollmentDate} onChange={(e) => updateField("enrollmentDate", e.target.value)} />
+                <div className="md:col-span-2 lg:col-span-3">
+                  <label className={labelClass}>Địa chỉ</label>
+                  <input
+                    className={inputClass}
+                    value={form.address}
+                    onChange={(e) => updateField("address", e.target.value)}
+                    placeholder="Địa chỉ học viên"
+                  />
                 </div>
               </div>
 
@@ -409,17 +445,37 @@ const [accountsLoading, setAccountsLoading] = useState(true);
                 <div className="grid gap-4 md:grid-cols-3">
                   <div>
                     <label className={labelClass}>Họ tên phụ huynh</label>
-                    <input className={inputClass} value={form.parentName} onChange={(e) => updateField("parentName", e.target.value)} placeholder="Họ tên phụ huynh" />
+                    <input
+                      className={inputClass}
+                      value={form.parentName}
+                      onChange={(e) =>
+                        updateField("parentName", e.target.value)
+                      }
+                      placeholder="Họ tên phụ huynh"
+                    />
                   </div>
-
                   <div>
-                    <label className={labelClass}>Số điện thoại phụ huynh</label>
-                    <input className={inputClass} value={form.parentPhone} onChange={(e) => updateField("parentPhone", e.target.value)} placeholder="Số điện thoại" />
+                    <label className={labelClass}>
+                      Số điện thoại phụ huynh
+                    </label>
+                    <input
+                      className={inputClass}
+                      value={form.parentPhone}
+                      onChange={(e) =>
+                        updateField("parentPhone", e.target.value)
+                      }
+                      placeholder="Số điện thoại"
+                    />
                   </div>
-
                   <div>
                     <label className={labelClass}>Mối quan hệ</label>
-                    <select className={inputClass} value={form.relationship} onChange={(e) => updateField("relationship", e.target.value)}>
+                    <select
+                      className={inputClass}
+                      value={form.relationship}
+                      onChange={(e) =>
+                        updateField("relationship", e.target.value)
+                      }
+                    >
                       <option>Mẹ</option>
                       <option>Bố</option>
                       <option>Ông</option>
@@ -438,7 +494,11 @@ const [accountsLoading, setAccountsLoading] = useState(true);
                 <div className="grid gap-4 md:grid-cols-3">
                   <div>
                     <label className={labelClass}>Trình độ</label>
-                    <select className={inputClass} value={form.level} onChange={(e) => updateField("level", e.target.value)}>
+                    <select
+                      className={inputClass}
+                      value={form.level}
+                      onChange={(e) => updateField("level", e.target.value)}
+                    >
                       <option>Beginner</option>
                       <option>Elementary</option>
                       <option>Pre-Intermediate</option>
@@ -447,15 +507,24 @@ const [accountsLoading, setAccountsLoading] = useState(true);
                       <option>Advanced</option>
                     </select>
                   </div>
-
                   <div>
                     <label className={labelClass}>Lớp đang học</label>
-                    <input className={inputClass} value={form.className} onChange={(e) => updateField("className", e.target.value)} placeholder="Ví dụ: Starters 1" />
+                    <input
+                      className={inputClass}
+                      value={form.className}
+                      onChange={(e) =>
+                        updateField("className", e.target.value)
+                      }
+                      placeholder="Ví dụ: Starters 1"
+                    />
                   </div>
-
                   <div>
-                    <label className={labelClass}>Trạng thái</label>
-                    <select className={inputClass} value={form.status} onChange={(e) => updateField("status", e.target.value)}>
+                    <label className={labelClass}>Trạng thái học tập</label>
+                    <select
+                      className={inputClass}
+                      value={form.status}
+                      onChange={(e) => updateField("status", e.target.value)}
+                    >
                       <option>Đang học</option>
                       <option>Bảo lưu</option>
                       <option>Đã nghỉ</option>
@@ -474,164 +543,199 @@ const [accountsLoading, setAccountsLoading] = useState(true);
                 </button>
                 <button
                   type="submit"
-                  className="rounded-xl bg-blue-600 px-6 py-3 font-semibold text-white hover:bg-blue-700"
+                  disabled={saving}
+                  className="rounded-xl bg-blue-600 px-6 py-3 font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
                 >
-                  Lưu hồ sơ
+                  {saving
+                    ? "Đang lưu..."
+                    : editingId !== null
+                      ? "Lưu thay đổi"
+                      : "Tạo học viên"}
                 </button>
               </div>
             </form>
           </div>
         )}
 
-<section className="mb-6 rounded-2xl border bg-white p-6 shadow-sm">
-  <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-    <div>
-      <div>
-  <h2 className="text-xl font-bold text-slate-900">
-    Tài khoản học viên đã đăng ký
-  </h2>
-  <p className="mt-1 text-sm text-slate-500">
-    Tổng số: {registeredStudents.length} tài khoản
-  </p>
-</div>
-      <p className="mt-1 text-sm text-slate-500">
-        Danh sách tài khoản được đăng ký trên PA English Platform.
-      </p>
-    </div>
-
-    <button
-      onClick={loadRegisteredStudents}
-      className="rounded-xl border border-blue-200 px-4 py-2 font-medium text-blue-700 hover:bg-blue-50"
-    >
-      ↻ Làm mới
-    </button>
-  </div>
-
-  {accountsLoading ? (
-    <p className="py-8 text-center text-slate-500">
-      Đang tải danh sách tài khoản...
-    </p>
-  ) : (
-    <div className="overflow-x-auto">
-      <table className="w-full min-w-[650px] text-left text-sm">
-        <thead className="bg-slate-50 text-slate-500">
-          <tr>
-            <th className="p-4">Họ và tên</th>
-            <th className="p-4">Email</th>
-            <th className="p-4">Số điện thoại</th>
-            <th className="p-4">Thao tác</th>
-            <th className="p-4">Trạng thái tài khoản</th>
-          </tr>
-        </thead>
-
-        <tbody>
-          {registeredStudents.map((student) => (
-            <tr key={student.id} className="border-t">
-              <td className="p-4 font-semibold">
-                {student.name}
-              </td>
-              <td className="p-4">{student.email}</td>
-              <td className="p-4">
-                {student.phone || "Chưa cập nhật"}
-              </td>
-              <td className="p-4">
-                <span
-                  className={
-                    student.is_active
-                      ? "rounded-full bg-green-100 px-3 py-1 text-green-700"
-                      : "rounded-full bg-red-100 px-3 py-1 text-red-700"
-                  }
-                >
-                  {student.is_active ? "Đang hoạt động" : "Đã khóa"}
+        {credentials && (
+          <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4">
+            <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl">
+              <div className="mb-4 flex items-center gap-3">
+                <span className="flex h-11 w-11 items-center justify-center rounded-full bg-green-100 text-xl text-green-700">
+                  ✓
                 </span>
-              </td>
-              <td className="p-4">
+                <div>
+                  <h2 className="text-xl font-bold text-slate-900">
+                    Tạo học viên thành công
+                  </h2>
+                  <p className="text-sm text-slate-500">
+                    Hãy gửi thông tin đăng nhập này cho phụ huynh.
+                  </p>
+                </div>
+              </div>
+
+              <div className="space-y-3 rounded-xl bg-slate-50 p-4">
+                <div>
+                  <p className="text-xs text-slate-500">Email đăng nhập</p>
+                  <p className="break-all font-semibold">{credentials.email}</p>
+                </div>
+                <div>
+                  <p className="text-xs text-slate-500">Mật khẩu tạm thời</p>
+                  <p className="break-all font-mono text-lg font-bold text-blue-700">
+                    {credentials.password}
+                  </p>
+                </div>
+              </div>
+
+              <p className="mt-3 text-sm text-amber-700">
+                Lưu ý: Mật khẩu này chỉ hiển thị một lần. Hãy sao chép và gửi
+                cho phụ huynh ngay.
+              </p>
+
+              <div className="mt-6 flex flex-wrap justify-end gap-3">
                 <button
-                  onClick={() => toggleStudentStatus(student)}
-                  className={
-                    student.is_active
-                      ? "rounded-lg bg-red-50 px-3 py-2 text-sm font-medium text-red-700 hover:bg-red-100"
-                      : "rounded-lg bg-green-50 px-3 py-2 text-sm font-medium text-green-700 hover:bg-green-100"
-                  }
+                  onClick={() => {
+                    navigator.clipboard.writeText(
+                      `Email: ${credentials.email}\nMật khẩu: ${credentials.password}`
+                    );
+                    alert("Đã sao chép thông tin đăng nhập.");
+                  }}
+                  className="rounded-xl border px-4 py-3 font-medium hover:bg-slate-50"
                 >
-                  {student.is_active ? "Khóa tài khoản" : "Mở khóa"}
+                  Sao chép thông tin
                 </button>
                 <button
-  onClick={() => deleteRegisteredStudent(student)}
-  className="ml-2 rounded-lg bg-red-600 px-3 py-2 text-sm font-medium text-white hover:bg-red-700"
->
-  Xóa
-</button>
-              </td>
-            </tr>
-          ))}
+                  onClick={() => setCredentials(null)}
+                  className="rounded-xl bg-blue-600 px-5 py-3 font-semibold text-white hover:bg-blue-700"
+                >
+                  Đã lưu thông tin
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
-          {registeredStudents.length === 0 && (
-            <tr>
-              <td colSpan={5} className="p-8 text-center text-slate-400">
-                Chưa có tài khoản học viên đăng ký.
-              </td>
-            </tr>
-          )}
-        </tbody>
-      </table>
-    </div>
-  )}
-</section>
         <section className="rounded-2xl border bg-white p-6 shadow-sm">
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-xl font-bold text-slate-900">
+                Danh sách tài khoản và hồ sơ
+              </h2>
+              <p className="mt-1 text-sm text-slate-500">
+                Mỗi học viên có một tài khoản và một hồ sơ liên kết.
+              </p>
+            </div>
+            <button
+              onClick={loadStudents}
+              disabled={loading}
+              className="rounded-xl border border-blue-200 px-4 py-2 font-medium text-blue-700 hover:bg-blue-50 disabled:opacity-50"
+            >
+              ↻ Làm mới
+            </button>
+          </div>
+
           <div className="mb-5">
             <input
               className="w-full rounded-xl border p-3 md:max-w-md"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Tìm tên, số điện thoại hoặc phụ huynh..."
+              placeholder="Tìm tên, email, số điện thoại hoặc phụ huynh..."
             />
           </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[850px] text-left text-sm">
-              <thead className="bg-slate-50 text-slate-500">
-                <tr>
-                  <th className="p-4">Học viên</th>
-                  <th className="p-4">Liên hệ</th>
-                  <th className="p-4">Phụ huynh</th>
-                  <th className="p-4">Lớp học</th>
-                  <th className="p-4">Trạng thái</th>
-                  <th className="p-4">Thao tác</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredStudents.map((s) => (
-                  <tr key={s.id} className="border-t">
-                    <td className="p-4">
-                      <p className="font-semibold">{s.name}</p>
-                      <p className="mt-1 text-xs text-slate-500">{s.level}</p>
-                    </td>
-                    <td className="p-4">{s.phone}</td>
-                    <td className="p-4">
-                      <p>{s.parentName || "Chưa cập nhật"}</p>
-                      <p className="text-xs text-slate-500">{s.parentPhone}</p>
-                    </td>
-                    <td className="p-4">{s.className || "Chưa xếp lớp"}</td>
-                    <td className="p-4">{s.status}</td>
-                    <td className="p-4">
-                      <div className="flex gap-3">
-                        <button onClick={() => editStudent(s)} className="font-medium text-blue-600">Sửa</button>
-                        <button onClick={() => deleteStudent(s.id)} className="font-medium text-red-600">Xóa</button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-                {filteredStudents.length === 0 && (
+          {loading ? (
+            <p className="py-10 text-center text-slate-500">
+              Đang tải danh sách học viên...
+            </p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[1050px] text-left text-sm">
+                <thead className="bg-slate-50 text-slate-500">
                   <tr>
-                    <td colSpan={6} className="p-10 text-center text-slate-400">
-                      Chưa có học viên phù hợp.
-                    </td>
+                    <th className="p-4">Học viên</th>
+                    <th className="p-4">Liên hệ</th>
+                    <th className="p-4">Phụ huynh</th>
+                    <th className="p-4">Lớp học</th>
+                    <th className="p-4">Tài khoản</th>
+                    <th className="p-4">Thao tác</th>
                   </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {filteredStudents.map((student) => (
+                    <tr key={student.id} className="border-t">
+                      <td className="p-4">
+                        <p className="font-semibold">{student.name}</p>
+                        <p className="mt-1 text-xs text-slate-500">
+                          {student.level} · {student.status}
+                        </p>
+                      </td>
+                      <td className="p-4">
+                        <p>{student.email}</p>
+                        <p className="mt-1 text-xs text-slate-500">
+                          {student.phone || "Chưa cập nhật"}
+                        </p>
+                      </td>
+                      <td className="p-4">
+                        <p>{student.parentName || "Chưa cập nhật"}</p>
+                        <p className="text-xs text-slate-500">
+                          {student.parentPhone}
+                        </p>
+                      </td>
+                      <td className="p-4">
+                        {student.className || "Chưa xếp lớp"}
+                      </td>
+                      <td className="p-4">
+                        <span
+                          className={
+                            student.is_active
+                              ? "rounded-full bg-green-100 px-3 py-1 text-green-700"
+                              : "rounded-full bg-red-100 px-3 py-1 text-red-700"
+                          }
+                        >
+                          {student.is_active ? "Đang hoạt động" : "Đã khóa"}
+                        </span>
+                      </td>
+                      <td className="p-4">
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            onClick={() => editStudent(student)}
+                            className="rounded-lg bg-blue-50 px-3 py-2 font-medium text-blue-700 hover:bg-blue-100"
+                          >
+                            Sửa
+                          </button>
+                          <button
+                            onClick={() => toggleStudentStatus(student)}
+                            className={
+                              student.is_active
+                                ? "rounded-lg bg-amber-50 px-3 py-2 font-medium text-amber-700 hover:bg-amber-100"
+                                : "rounded-lg bg-green-50 px-3 py-2 font-medium text-green-700 hover:bg-green-100"
+                            }
+                          >
+                            {student.is_active ? "Khóa" : "Mở khóa"}
+                          </button>
+                          <button
+                            onClick={() => deleteStudent(student)}
+                            className="rounded-lg bg-red-50 px-3 py-2 font-medium text-red-700 hover:bg-red-100"
+                          >
+                            Xóa
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                  {filteredStudents.length === 0 && (
+                    <tr>
+                      <td colSpan={6} className="p-10 text-center text-slate-400">
+                        {students.length === 0
+                          ? "Chưa có học viên nào trong hệ thống."
+                          : "Không tìm thấy học viên phù hợp."}
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          )}
         </section>
       </div>
     </main>

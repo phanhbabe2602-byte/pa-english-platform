@@ -27,33 +27,62 @@ export default function AdminPage() {
   ]);
 
   useEffect(() => {
-    try {
-      const students = JSON.parse(localStorage.getItem("pa_students") || "[]");
-      const teachers = JSON.parse(localStorage.getItem("pa_teachers") || "[]");
-      const classes = JSON.parse(localStorage.getItem("pa_classes") || "[]");
-      const schedules = JSON.parse(localStorage.getItem("pa_schedules") || "[]");
+    const loadDashboard = async () => {
+      try {
+        const [studentResponse, teacherResponse, classResponse, scheduleResponse] =
+          await Promise.all([
+            fetch("/api/admin/students"),
+            fetch("/api/admin/teachers"),
+            fetch("/api/admin/classes"),
+            fetch("/api/admin/schedules"),
+          ]);
 
-      const now = new Date();
-      const today = [
-        now.getFullYear(),
-        String(now.getMonth() + 1).padStart(2, "0"),
-        String(now.getDate()).padStart(2, "0"),
-      ].join("-");
+        const [studentData, teacherData, classData, scheduleData] =
+          await Promise.all([
+            studentResponse.json(),
+            teacherResponse.json(),
+            classResponse.json(),
+            scheduleResponse.json(),
+          ]);
 
-      const todaySchedules = schedules.filter(
-        (item: { date?: string }) => item.date?.slice(0, 10) === today
-      );
+        if (
+          !studentResponse.ok || !studentData.success ||
+          !teacherResponse.ok || !teacherData.success ||
+          !classResponse.ok || !classData.success ||
+          !scheduleResponse.ok || !scheduleData.success
+        ) {
+          throw new Error("Không thể tải đầy đủ dữ liệu tổng quan.");
+        }
 
-      setStats([
-        { label: "Tổng học viên", value: students.length, icon: "👨‍🎓" },
-        { label: "Giáo viên", value: teachers.length, icon: "👩‍🏫" },
-        { label: "Lớp học", value: classes.length, icon: "🏫" },
-        { label: "Lịch học hôm nay", value: todaySchedules.length, icon: "📅" },
-      ]);
-    } catch (error) {
-      console.error("Không thể đọc dữ liệu quản trị:", error);
-    }
-     }, []);
+        const teachers = teacherData.teachers.filter(
+          (teacher: { approval_status: string; is_active: boolean }) =>
+            teacher.approval_status === "approved" && teacher.is_active
+        );
+
+        const now = new Date();
+        const today = [
+          now.getFullYear(),
+          String(now.getMonth() + 1).padStart(2, "0"),
+          String(now.getDate()).padStart(2, "0"),
+        ].join("-");
+
+        const todaySchedules = scheduleData.schedules.filter(
+          (item: { date?: string }) => item.date?.slice(0, 10) === today
+        );
+
+        setStats([
+          { label: "Tổng học viên", value: studentData.students.length, icon: "👨‍🎓" },
+          { label: "Giáo viên", value: teachers.length, icon: "👩‍🏫" },
+          { label: "Lớp học", value: classData.classes.length, icon: "🏫" },
+          { label: "Lịch học hôm nay", value: todaySchedules.length, icon: "📅" },
+        ]);
+      } catch (error) {
+        console.error("Không thể tải dữ liệu quản trị:", error);
+      }
+    };
+
+    loadDashboard();
+  }, []);
 
   async function handleLogout() {
     try {

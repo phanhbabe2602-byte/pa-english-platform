@@ -1,10 +1,10 @@
-
 "use client";
 
 import { useEffect, useState } from "react";
 
 type Schedule = {
   id: number;
+  classId: number;
   className: string;
   teacher: string;
   date: string;
@@ -15,9 +15,15 @@ type Schedule = {
   note: string;
 };
 
+type ClassItem = {
+  id: number;
+  name: string;
+  code: string;
+  teacher: string;
+};
+
 const emptyForm = {
-  className: "",
-  teacher: "",
+  classId: "",
   date: "",
   startTime: "19:00",
   endTime: "20:30",
@@ -28,35 +34,49 @@ const emptyForm = {
 
 export default function SchedulesPage() {
   const [schedules, setSchedules] = useState<Schedule[]>([]);
-  const [loaded, setLoaded] = useState(false);
+  const [classes, setClasses] = useState<ClassItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
   const [form, setForm] = useState(emptyForm);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [search, setSearch] = useState("");
   const [filterStatus, setFilterStatus] = useState("Tất cả");
 
-  useEffect(() => {
+  async function loadData() {
     try {
-      const saved = localStorage.getItem("pa_schedules");
-      if (saved) {
-        const data = JSON.parse(saved);
-        if (Array.isArray(data)) setSchedules(data);
+      const [scheduleResponse, classResponse] = await Promise.all([
+        fetch("/api/admin/schedules"),
+        fetch("/api/admin/classes"),
+      ]);
+
+      const scheduleData = await scheduleResponse.json();
+      const classData = await classResponse.json();
+
+      if (!scheduleResponse.ok || !scheduleData.success) {
+        throw new Error(
+          scheduleData.message || "Không thể tải danh sách lịch học."
+        );
       }
-    } catch {
-      console.error("Không thể đọc dữ liệu lịch học.");
+
+      if (!classResponse.ok || !classData.success) {
+        throw new Error(
+          classData.message || "Không thể tải danh sách lớp học."
+        );
+      }
+
+      setSchedules(scheduleData.schedules);
+      setClasses(classData.classes);
+    } catch (error) {
+      alert(error instanceof Error ? error.message : "Không thể tải dữ liệu.");
+    } finally {
+      setLoading(false);
     }
-    setLoaded(true);
-  }, []);
+  }
 
   useEffect(() => {
-    if (loaded) {
-      try {
-        localStorage.setItem("pa_schedules", JSON.stringify(schedules));
-      } catch {
-        alert("Không thể lưu dữ liệu lịch học.");
-      }
-    }
-  }, [schedules, loaded]);
+    loadData();
+  }, []);
 
   function updateField(field: string, value: string) {
     setForm((current) => ({ ...current, [field]: value }));
@@ -68,9 +88,9 @@ export default function SchedulesPage() {
     setShowForm(false);
   }
 
-  function saveSchedule() {
-    if (!form.className.trim() || !form.teacher.trim() || !form.date) {
-      alert("Vui lòng nhập lớp học, giáo viên và ngày học.");
+  async function saveSchedule() {
+    if (!form.classId || !form.date) {
+      alert("Vui lòng chọn lớp học và ngày học.");
       return;
     }
 
@@ -79,38 +99,42 @@ export default function SchedulesPage() {
       return;
     }
 
-    if (editingId !== null) {
-      setSchedules((current) =>
-        current.map((item) =>
-          item.id === editingId
-            ? {
-                ...form,
-                className: form.className.trim(),
-                teacher: form.teacher.trim(),
-                id: editingId,
-              }
-            : item
-        )
-      );
-    } else {
-      setSchedules((current) => [
-        ...current,
-        {
-          ...form,
-          className: form.className.trim(),
-          teacher: form.teacher.trim(),
-          id: Date.now(),
-        },
-      ]);
-    }
+    setSaving(true);
 
-    resetForm();
+    try {
+      const response = await fetch(
+        editingId !== null
+          ? `/api/admin/schedules/${editingId}`
+          : "/api/admin/schedules",
+        {
+          method: editingId !== null ? "PATCH" : "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ...form,
+            classId: Number(form.classId),
+          }),
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || "Không thể lưu lịch học.");
+      }
+
+      await loadData();
+      resetForm();
+      alert(data.message || "Lưu lịch học thành công.");
+    } catch (error) {
+      alert(error instanceof Error ? error.message : "Có lỗi xảy ra.");
+    } finally {
+      setSaving(false);
+    }
   }
 
   function editSchedule(item: Schedule) {
     setForm({
-      className: item.className,
-      teacher: item.teacher,
+      classId: String(item.classId),
       date: item.date,
       startTime: item.startTime,
       endTime: item.endTime,
@@ -122,9 +146,24 @@ export default function SchedulesPage() {
     setShowForm(true);
   }
 
-  function deleteSchedule(id: number) {
-    if (confirm("Bạn có chắc chắn muốn xóa lịch học này?")) {
-      setSchedules((current) => current.filter((item) => item.id !== id));
+  async function deleteSchedule(id: number) {
+    if (!confirm("Bạn có chắc chắn muốn xóa lịch học này?")) return;
+
+    try {
+      const response = await fetch(`/api/admin/schedules/${id}`, {
+        method: "DELETE",
+      });
+
+      const data = await response.json();
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || "Không thể xóa lịch học.");
+      }
+
+      await loadData();
+      alert(data.message || "Xóa lịch học thành công.");
+    } catch (error) {
+      alert(error instanceof Error ? error.message : "Có lỗi xảy ra.");
     }
   }
 
@@ -195,11 +234,19 @@ export default function SchedulesPage() {
               setEditingId(null);
               setShowForm(true);
             }}
-            className="rounded-xl bg-blue-600 px-5 py-3 font-semibold text-white hover:bg-blue-700"
+            disabled={classes.length === 0}
+            className="rounded-xl bg-blue-600 px-5 py-3 font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-400"
           >
             + Tạo lịch học
           </button>
         </div>
+
+        {classes.length === 0 && !loading && (
+          <p className="mb-5 rounded-xl border border-orange-200 bg-orange-50 p-4 text-sm text-orange-700">
+            Chưa có lớp học nào. Vui lòng tạo lớp trong mục Quản lý lớp học
+            trước khi xếp lịch.
+          </p>
+        )}
 
         {showForm && (
           <div
@@ -241,22 +288,30 @@ export default function SchedulesPage() {
               <div className="grid gap-4 md:grid-cols-2">
                 <div>
                   <label className={labelClass}>Tên lớp *</label>
-                  <input
+                  <select
                     className={inputClass}
-                    value={form.className}
-                    onChange={(e) => updateField("className", e.target.value)}
-                    placeholder="Ví dụ: Starters 1"
-                  />
+                    value={form.classId}
+                    onChange={(e) => updateField("classId", e.target.value)}
+                  >
+                    <option value="">-- Chọn lớp học --</option>
+                    {classes.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.name} ({item.code})
+                      </option>
+                    ))}
+                  </select>
                 </div>
 
                 <div>
-                  <label className={labelClass}>Giáo viên phụ trách *</label>
-                  <input
-                    className={inputClass}
-                    value={form.teacher}
-                    onChange={(e) => updateField("teacher", e.target.value)}
-                    placeholder="Nhập tên giáo viên"
-                  />
+                  <label className={labelClass}>Giáo viên phụ trách</label>
+                  <div className={`${inputClass} min-h-[46px] bg-slate-50 text-slate-600`}>
+                    {classes.find(
+                      (item) => String(item.id) === form.classId
+                    )?.teacher || "Chưa phân công giáo viên"}
+                  </div>
+                  <p className="mt-1 text-xs text-slate-400">
+                    Giáo viên được lấy tự động từ thông tin lớp học.
+                  </p>
                 </div>
 
                 <div>
@@ -327,16 +382,18 @@ export default function SchedulesPage() {
               <div className="mt-8 flex flex-wrap justify-end gap-3 border-t pt-5">
                 <button
                   onClick={resetForm}
-                  className="rounded-xl border border-slate-300 px-6 py-3 font-medium text-slate-700 hover:bg-slate-50"
+                  disabled={saving}
+                  className="rounded-xl border border-slate-300 px-6 py-3 font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
                 >
                   Hủy
                 </button>
 
                 <button
                   onClick={saveSchedule}
-                  className="rounded-xl bg-blue-600 px-6 py-3 font-semibold text-white hover:bg-blue-700"
+                  disabled={saving}
+                  className="rounded-xl bg-blue-600 px-6 py-3 font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
                 >
-                  Lưu lịch học
+                  {saving ? "Đang lưu..." : "Lưu lịch học"}
                 </button>
               </div>
             </section>
@@ -379,41 +436,56 @@ export default function SchedulesPage() {
               </thead>
 
               <tbody>
-                {filteredSchedules.map((item) => (
-                  <tr key={item.id} className="border-t">
-                    <td className="p-4 font-semibold">{item.className}</td>
-                    <td className="p-4">{item.teacher}</td>
-                    <td className="p-4">{item.date}</td>
-                    <td className="p-4">
-                      {item.startTime} - {item.endTime}
-                    </td>
-                    <td className="p-4">{item.room || "—"}</td>
-                    <td className="p-4">{item.status}</td>
-                    <td className="p-4">
-                      <div className="flex gap-3">
-                        <button
-                          onClick={() => editSchedule(item)}
-                          className="font-medium text-blue-600"
-                        >
-                          Sửa
-                        </button>
-                        <button
-                          onClick={() => deleteSchedule(item.id)}
-                          className="font-medium text-red-600"
-                        >
-                          Xóa
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-
-                {filteredSchedules.length === 0 && (
+                {loading ? (
                   <tr>
                     <td colSpan={7} className="p-10 text-center text-slate-400">
-                      Chưa có lịch học nào. Hãy tạo lịch học đầu tiên.
+                      Đang tải dữ liệu...
                     </td>
                   </tr>
+                ) : (
+                  <>
+                    {filteredSchedules.map((item) => (
+                      <tr key={item.id} className="border-t">
+                        <td className="p-4 font-semibold">{item.className}</td>
+                        <td className="p-4">
+                          {item.teacher || "Chưa phân công"}
+                        </td>
+                        <td className="p-4">{item.date}</td>
+                        <td className="p-4">
+                          {item.startTime} - {item.endTime}
+                        </td>
+                        <td className="p-4">{item.room || "—"}</td>
+                        <td className="p-4">{item.status}</td>
+                        <td className="p-4">
+                          <div className="flex gap-3">
+                            <button
+                              onClick={() => editSchedule(item)}
+                              className="font-medium text-blue-600"
+                            >
+                              Sửa
+                            </button>
+                            <button
+                              onClick={() => deleteSchedule(item.id)}
+                              className="font-medium text-red-600"
+                            >
+                              Xóa
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+
+                    {filteredSchedules.length === 0 && (
+                      <tr>
+                        <td
+                          colSpan={7}
+                          className="p-10 text-center text-slate-400"
+                        >
+                          Chưa có lịch học nào. Hãy tạo lịch học đầu tiên.
+                        </td>
+                      </tr>
+                    )}
+                  </>
                 )}
               </tbody>
             </table>

@@ -23,11 +23,28 @@ export default function TeacherLessonsPage() {
   const [filterLevel, setFilterLevel] = useState("All");
 
   useEffect(() => {
-    const savedLessons = JSON.parse(
-      localStorage.getItem("pa_lessons") || "[]"
-    );
+    let active = true;
 
-    setLessons(savedLessons);
+    async function loadLessons() {
+      try {
+        const response = await fetch("/api/lessons", { cache: "no-store" });
+        const data = await response.json();
+
+        if (!response.ok || !data.success) {
+          throw new Error(data.message || "Unable to load lessons.");
+        }
+
+        if (active) setLessons(data.lessons || []);
+      } catch (error) {
+        console.error("Load teacher lessons error:", error);
+      }
+    }
+
+    loadLessons();
+
+    return () => {
+      active = false;
+    };
   }, []);
 
   const filteredLessons = lessons.filter((item) => {
